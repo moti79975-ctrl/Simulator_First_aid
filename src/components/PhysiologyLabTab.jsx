@@ -1,122 +1,224 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Microscope, GitBranch, Sliders, RefreshCw, Snowflake, Zap, Activity } from 'lucide-react';
-import { CAUSAL_NODES, CAUSAL_EDGES, LAB_PRESETS } from '../data/emergencyMedicalDatabase';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Microscope,
+  GitBranch,
+  Sliders,
+  RefreshCw,
+  Snowflake,
+  Zap,
+  Activity,
+  Brain,
+  Pill,
+  Shield,
+  Wind,
+  HelpCircle,
+  CheckCircle2,
+  XCircle,
+  Award,
+  AlertTriangle,
+} from 'lucide-react';
+import {
+  CAUSAL_NODES,
+  CAUSAL_EDGES,
+  LAB_PRESETS,
+  PHYSIOLOGY_PREDICTION_CHALLENGES,
+} from '../data/emergencyMedicalDatabase';
+import { evaluateStaticPhysiologySnapshot } from '../engines/PhysiologyEngine';
+import { clinicalAudio } from '../engines/ClinicalAudioEngine';
+import { recordSessionAttempt } from '../engines/LearningStore';
 import DeepDiveBox from './DeepDiveBox';
 
 /**
  * src/components/PhysiologyLabTab.jsx
- * מעבדת פיזיולוגיה אינטראקטיבית (אופציה 3):
- * 1. מיקרוסקופ תוך-וסקולרי חי (Canvas 60FPS): כדוריות אדומות עם חמצן, טסיות דם,
- *    טוויית רשת פיברין תחת לחץ ישיר, הרס קריש בשחרור מוקדם, כיווץ כלי דם והשפעת היפותרמיה!
- * 2. מפת סיבה ותוצאה פיזיולוגית חיה (Causal Graph SVG) המתעדכנת בזמן אמת + העמקה לכל צומת.
- * 3. סימולטור ניסויים "מה קורה אם...?" עם 4 סליידרים + 5 תרחישי ניסוי מובנים.
+ * מעבדת פיזיולוגיה אינטראקטיבית מתקדמת (v3 — מקור אמת יחיד מ-PhysiologyEngine):
+ * 1. מיקרוסקופ תוך-וסקולרי חי (Canvas 60FPS): כדוריות אדומות עם חמצן, טסיות, רשת פיברין,
+ *    הרס קריש בשחרור מוקדם, כיווץ כלי דם, היפותרמיה, מדללי דם וחמצן משלים!
+ * 2. 8 בקרות פיזיולוגיות חיות (איבוד דם, חום, חסימת אוורור, לחץ ישיר + מדללי דם, חוסמי בטא, חמצן, ICP/קושינג)
+ * 3. מדדים נגזרים מלאים (CO, SV, SVR, CPP, PI, Shock Index, EtCO₂, Lactate/pH) ללא כפילות מתמטית!
+ * 4. מפת סיבה-ותוצאה (Causal Graph SVG) עם חיבור אופקי תקין ונגישות מקלדת מלאה (tabIndex/Enter/Space)
+ * 5. מצב חידון מדעי "נבא לפני שתנסה" (Predict-Observe-Explain) עם 6 אתגרים השומר תוצאה ב-LearningStore!
  */
-export default function PhysiologyLabTab({ livePhysiology, gender }) {
+export default function PhysiologyLabTab({ livePhysiology, gender = 'male' }) {
+  // 8 Interactive Physiological Sandbox Parameters
   const [bloodLossPct, setBloodLossPct] = useState(18);
   const [tempC, setTempC] = useState(36.5);
   const [airwayBlockPct, setAirwayBlockPct] = useState(0);
   const [directPressurePct, setDirectPressurePct] = useState(0);
+  const [anticoagulantFactor, setAnticoagulantFactor] = useState(1.0); // 1.0 none | 0.72 aspirin | 0.55 eliquis
+  const [betaBlocker, setBetaBlocker] = useState(false);
+  const [oxygenLpm, setOxygenLpm] = useState(0);
+  const [icpMmHg, setIcpMmHg] = useState(10);
+
   const [selectedNodeId, setSelectedNodeId] = useState('vasoconstriction');
   const [clotBurstNotice, setClotBurstNotice] = useState(null);
 
+  // Predict-Observe-Explain (POE) Quiz Mode State
+  const [poeOpen, setPoeOpen] = useState(false);
+  const [poeIndex, setPoeIndex] = useState(0);
+  const [poeAnswers, setPoeAnswers] = useState({}); // { [challengeId]: { selectedId, correct } }
+  const [poeSaved, setPoeSaved] = useState(false);
+
   const canvasRef = useRef(null);
+  const clotNoticeTimerRef = useRef(null);
   const simRef = useRef({
     bloodLossPct: 18,
     tempC: 36.5,
     airwayBlockPct: 0,
     directPressurePct: 0,
-    clotLevel: 0, // 0..100
+    anticoagulantFactor: 1.0,
+    oxygenLpm: 0,
+    hr: 96,
+    vasoconstriction: 0.4,
+    saO2: 98,
+    clotLevel: 0,
     prevPressurePct: 0,
   });
 
-  // Compute live physiological outputs from the 4 sandbox parameters
-  const tbv = gender === 'female' ? 4500 : 5000;
-  const bloodLostMl = Math.round((bloodLossPct / 100) * tbv);
-  const vasoconstriction = Math.min(0.95, bloodLossPct / 38);
-  const hypothermiaPenalty = tempC < 36.0 ? Math.max(0.15, 1 - (36.0 - tempC) * 0.32) : 1.0;
+  // SINGLE SOURCE OF TRUTH: Compute ALL physiological outputs via PhysiologyEngine.js!
+  const snap = useMemo(
+    () =>
+      evaluateStaticPhysiologySnapshot({
+        bloodLossPct,
+        tempC,
+        airwayBlockPct,
+        directPressurePct,
+        gender,
+        anticoagulantFactor,
+        betaBlocker,
+        oxygenLpm,
+        icpMmHg,
+      }),
+    [
+      bloodLossPct,
+      tempC,
+      airwayBlockPct,
+      directPressurePct,
+      gender,
+      anticoagulantFactor,
+      betaBlocker,
+      oxygenLpm,
+      icpMmHg,
+    ]
+  );
 
-  let hr = 74;
-  let sbp = 122;
-  let dbp = 78;
-  let rr = 15;
-  let spo2 = 99;
-  let avpu = 'A';
-
-  if (bloodLossPct < 15) {
-    const t = bloodLossPct / 15;
-    hr = 74 + t * 24;
-    sbp = 122 - t * 3;
-    dbp = 78 + t * 3;
-    rr = 15 + t * 4;
-    spo2 = 99 - t * 1;
-  } else if (bloodLossPct < 30) {
-    const t = (bloodLossPct - 15) / 15;
-    hr = 98 + t * 28;
-    sbp = 119 - t * 18;
-    dbp = 81 - t * 9;
-    rr = 19 + t * 9;
-    spo2 = 98 - t * 4;
-    avpu = bloodLossPct < 22 ? 'A' : 'V';
-  } else {
-    const t = Math.min(1, (bloodLossPct - 30) / 18);
-    hr = 126 + (t < 0.7 ? t * 28 : 20 - (t - 0.7) * 80);
-    sbp = 101 - t * 46;
-    dbp = 72 - t * 36;
-    rr = 28 + t * 12;
-    spo2 = 94 - t * 14;
-    avpu = bloodLossPct < 40 ? 'P' : 'U';
-  }
-
-  // Apply airway / ventilation compromise
-  if (airwayBlockPct > 0) {
-    const ab = airwayBlockPct / 100;
-    rr += ab * 16;
-    hr += ab * 22;
-    spo2 = Math.max(66, spo2 - ab * 28);
-    if (spo2 < 82 && avpu === 'A') avpu = 'V';
-    if (spo2 < 75) avpu = 'P';
-    if (spo2 < 70) avpu = 'U';
-  }
-
-  hr = Math.round(hr);
-  sbp = Math.round(sbp);
-  dbp = Math.round(dbp);
-  rr = Math.round(rr);
-  spo2 = Math.round(spo2);
-  const map = Math.round(dbp + (sbp - dbp) / 3);
-  const clotEfficiencyPct = Math.round(hypothermiaPenalty * (directPressurePct >= 55 ? 100 : directPressurePct * 1.4));
-
+  // Sync microscope ref & detect premature pressure release (with clean timeout cleanup!)
   useEffect(() => {
     const prevP = simRef.current.prevPressurePct;
-    // Detect premature pressure release experiment!
     if (prevP >= 60 && directPressurePct < 25 && simRef.current.clotLevel > 22 && simRef.current.clotLevel < 92) {
       simRef.current.clotLevel = 8;
       setClotBurstNotice(
         '💥 שחרור לחץ מוקדם! זרם הדם קרע מיד את סיבי הפיברין הצעירים במיקרוסקופ — לכן לעולם לא "מציצים" מתחת לגזה!'
       );
-      setTimeout(() => setClotBurstNotice(null), 5000);
+      if (clotNoticeTimerRef.current) clearTimeout(clotNoticeTimerRef.current);
+      clotNoticeTimerRef.current = setTimeout(() => {
+        setClotBurstNotice(null);
+        clotNoticeTimerRef.current = null;
+      }, 5000);
     }
+
     simRef.current.prevPressurePct = directPressurePct;
     simRef.current.bloodLossPct = bloodLossPct;
     simRef.current.tempC = tempC;
     simRef.current.airwayBlockPct = airwayBlockPct;
     simRef.current.directPressurePct = directPressurePct;
-  }, [bloodLossPct, tempC, airwayBlockPct, directPressurePct]);
+    simRef.current.anticoagulantFactor = anticoagulantFactor;
+    simRef.current.oxygenLpm = oxygenLpm;
+    simRef.current.hr = snap.hr;
+    simRef.current.vasoconstriction = snap.vasoconstriction;
+    simRef.current.saO2 = snap.saO2;
+  }, [
+    bloodLossPct,
+    tempC,
+    airwayBlockPct,
+    directPressurePct,
+    anticoagulantFactor,
+    oxygenLpm,
+    snap.hr,
+    snap.vasoconstriction,
+    snap.saO2,
+  ]);
 
-  const applyPreset = (preset) => {
-    setBloodLossPct(preset.bloodLossPct);
-    setTempC(preset.tempC);
-    setAirwayBlockPct(preset.airwayBlockPct);
-    setDirectPressurePct(preset.directPressurePct);
+  // Clean up clotBurstNotice timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (clotNoticeTimerRef.current) {
+        clearTimeout(clotNoticeTimerRef.current);
+        clotNoticeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const applyParams = (p) => {
+    if (p.bloodLossPct !== undefined) setBloodLossPct(p.bloodLossPct);
+    if (p.tempC !== undefined) setTempC(p.tempC);
+    if (p.airwayBlockPct !== undefined) setAirwayBlockPct(p.airwayBlockPct);
+    if (p.directPressurePct !== undefined) setDirectPressurePct(p.directPressurePct);
+    setAnticoagulantFactor(p.anticoagulantFactor ?? 1.0);
+    setBetaBlocker(Boolean(p.betaBlocker));
+    setOxygenLpm(p.oxygenLpm ?? 0);
+    setIcpMmHg(p.icpMmHg ?? 10);
+    if (clotNoticeTimerRef.current) {
+      clearTimeout(clotNoticeTimerRef.current);
+      clotNoticeTimerRef.current = null;
+    }
     setClotBurstNotice(null);
   };
 
   const syncFromLiveTrauma = () => {
     if (!livePhysiology) return;
-    setBloodLossPct(Math.min(48, Math.round(livePhysiology.bloodLossPct)));
-    setTempC(Number(livePhysiology.tempC.toFixed(1)));
+    setBloodLossPct(Math.min(48, Math.round(livePhysiology.bloodLossPct || 0)));
+    setTempC(Number((livePhysiology.tempC ?? 36.8).toFixed(1)));
     setAirwayBlockPct(livePhysiology.spo2 < 94 ? Math.min(70, Math.round((97 - livePhysiology.spo2) * 4)) : 0);
     setDirectPressurePct(livePhysiology.bleedingStopped ? 90 : 0);
+    setAnticoagulantFactor(livePhysiology.patientModifiers?.anticoagulantFactor ?? 1.0);
+    setBetaBlocker(Boolean(livePhysiology.patientModifiers?.betaBlockerMaxHr));
+    setIcpMmHg(Math.max(10, Math.min(45, Math.round(livePhysiology.icpMmHg ?? 10))));
+  };
+
+  // Predict-Observe-Explain (POE) handlers
+  const activeChallenge = PHYSIOLOGY_PREDICTION_CHALLENGES[poeIndex] || PHYSIOLOGY_PREDICTION_CHALLENGES[0];
+  const activePoeResult = poeAnswers[activeChallenge.id];
+  const poeCompletedCount = Object.keys(poeAnswers).length;
+  const poeCorrectCount = Object.values(poeAnswers).filter((a) => a.correct).length;
+
+  const handleSubmitPrediction = (optionId) => {
+    if (poeAnswers[activeChallenge.id]) return;
+    const isCorrect = optionId === activeChallenge.correctId;
+    const nextAnswers = {
+      ...poeAnswers,
+      [activeChallenge.id]: { selectedId: optionId, correct: isCorrect },
+    };
+    setPoeAnswers(nextAnswers);
+    // OBSERVE step: automatically apply exact experiment parameters to the live lab & microscope!
+    applyParams(activeChallenge.params);
+    if (isCorrect) {
+      clinicalAudio.playTone(860, 110, 0.05, 'sine');
+    } else {
+      clinicalAudio.playTone(320, 140, 0.05, 'triangle');
+    }
+
+    // Auto-record once all 6 POE challenges are completed
+    if (Object.keys(nextAnswers).length === PHYSIOLOGY_PREDICTION_CHALLENGES.length && !poeSaved) {
+      const totalRight = Object.values(nextAnswers).filter((a) => a.correct).length;
+      const pctScore = Math.round((totalRight / PHYSIOLOGY_PREDICTION_CHALLENGES.length) * 100);
+      setPoeSaved(true);
+      recordSessionAttempt({
+        type: 'micro_drill',
+        scenarioId: 'physiology_poe_lab',
+        title: 'מעבדת פיזיולוגיה — חידון נבא-צפה-הסבר (POE)',
+        score: pctScore,
+        criticalFail: false,
+        errors: [],
+        durationSec: 120,
+        systemId: 'cardiovascular',
+      });
+    }
+  };
+
+  const resetPoeQuiz = () => {
+    setPoeAnswers({});
+    setPoeIndex(0);
+    setPoeSaved(false);
   };
 
   // =========================================================
@@ -140,7 +242,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
     const ro = new ResizeObserver(resize);
     ro.observe(canvas.parentElement);
 
-    // Initialize blood cellular components
     const rbcs = Array.from({ length: 44 }, () => ({
       x: Math.random() * W,
       y: 75 + Math.random() * 110,
@@ -157,9 +258,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
       y: 70 + Math.random() * 120,
       r: 3 + Math.random() * 1.8,
       speed: 85 + Math.random() * 55,
-      stuck: false,
-      sx: 310 + Math.random() * 62,
-      sy: 52 + Math.random() * 18,
     }));
 
     let rafId = 0;
@@ -174,41 +272,38 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
       clock += dt;
 
       const s = simRef.current;
-      const vaso = Math.min(0.95, s.bloodLossPct / 38);
-      const hypoFactor = s.tempC < 36.0 ? Math.max(0.12, 1 - (36.0 - s.tempC) * 0.34) : 1.0;
-      const oxyRatio = Math.max(0, Math.min(1, (100 - s.airwayBlockPct * 0.7 - s.bloodLossPct * 0.25) / 100));
+      const vaso = s.vasoconstriction ?? Math.min(0.95, s.bloodLossPct / 38);
+      const tempDeficit = Math.max(0, 36.5 - s.tempC);
+      const hypoFactor = Math.max(0.18, 1 - tempDeficit * 0.14 - Math.max(0, 35.0 - s.tempC) * 0.1);
+      const anticoag = s.anticoagulantFactor ?? 1.0;
+      const oxyRatio = Math.max(0, Math.min(1, ((s.saO2 ?? 98) - 64) / 36));
 
-      // Clot buildup dynamics inside microscope
-      if (s.directPressurePct >= 50) {
-        s.clotLevel = Math.min(100, s.clotLevel + dt * 20 * hypoFactor * (s.directPressurePct / 80));
+      // Smooth continuous clot buildup inside microscope (no jump discontinuity!)
+      const pressureBuild = Math.max(0, s.directPressurePct / 85);
+      if (s.directPressurePct >= 35) {
+        s.clotLevel = Math.min(100, s.clotLevel + dt * 19 * hypoFactor * anticoag * pressureBuild);
       } else {
-        s.clotLevel = Math.max(0, s.clotLevel - dt * (26 - s.directPressurePct * 0.35));
+        s.clotLevel = Math.max(0, s.clotLevel - dt * (24 - s.directPressurePct * 0.45));
       }
 
-      // Vessel lumen geometry narrows visibly with vasoconstriction!
       const constrictPx = vaso * 28;
       const topWallY = 56 + constrictPx;
       const botWallY = 204 - constrictPx;
       const tearX1 = 304;
       const tearX2 = 376;
 
-      // Velocity pulses with heart rate and slows under direct pressure
-      const beatHz = Math.max(0.9, (74 + s.bloodLossPct * 1.6) / 60);
+      const beatHz = Math.max(0.7, (s.hr || 76) / 60);
       const pulseBoost = 0.72 + Math.pow(Math.max(0, Math.sin(clock * Math.PI * 2 * beatHz)), 2) * 0.65;
       const pressureSlow = 1 - (s.directPressurePct / 100) * 0.65;
       const flowSpeedMult = pulseBoost * pressureSlow * (1 + vaso * 0.45);
 
       ctx.save();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const scaleX = canvas.width / W;
-      const scaleY = canvas.height / H;
-      ctx.scale(scaleX, scaleY);
+      ctx.scale(canvas.width / W, canvas.height / H);
 
-      // Tissue backdrop outside vessel
       ctx.fillStyle = s.tempC < 35.5 ? '#141e33' : '#1b1018';
       ctx.fillRect(0, 0, W, H);
 
-      // Plasma lumen interior
       const lumenGrad = ctx.createLinearGradient(0, topWallY, 0, botWallY);
       lumenGrad.addColorStop(0, '#3a0812');
       lumenGrad.addColorStop(0.5, '#590d1c');
@@ -216,11 +311,9 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
       ctx.fillStyle = lumenGrad;
       ctx.fillRect(0, topWallY, W, botWallY - topWallY);
 
-      // Smooth muscle & Endothelial Wall (Upper with Tear Gap + Lower intact)
       const drawWallSegment = (x1, x2, y, isTop) => {
         ctx.fillStyle = '#a83644';
         ctx.fillRect(x1, isTop ? y - 22 : y, x2 - x1, 22);
-        // Endothelial cells row
         for (let ex = x1; ex < x2 - 8; ex += 24) {
           ctx.fillStyle = '#e88b92';
           ctx.strokeStyle = '#751c27';
@@ -236,7 +329,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
       drawWallSegment(tearX2, W, topWallY, true);
       drawWallSegment(0, W, botWallY, false);
 
-      // Direct Pressure Compression Cushion pressing down onto tear from outside!
       if (s.directPressurePct > 15) {
         const alpha = Math.min(0.95, s.directPressurePct / 100);
         ctx.fillStyle = `rgba(56, 189, 248, ${alpha * 0.35})`;
@@ -252,7 +344,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
         ctx.fillText(`לחץ ישיר (${s.directPressurePct}%)`, (tearX1 + tearX2) * 0.5, Math.max(20, topWallY - 21));
       }
 
-      // Exposed Collagen Fibers at tear edges (attracting platelets!)
       ctx.strokeStyle = '#fde68a';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -262,7 +353,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
       ctx.lineTo(tearX2 - 8, topWallY + 2);
       ctx.stroke();
 
-      // Update & Draw Red Blood Cells (Erythrocytes — color shifts with Oxygenation!)
       const activeRbcCount = Math.max(14, Math.round(rbcs.length * (1 - s.bloodLossPct / 65)));
       const rCol = Math.round(110 + oxyRatio * 140);
       const gCol = Math.round(18 + oxyRatio * 20);
@@ -272,7 +362,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
         const c = rbcs[i];
         c.x += c.speed * flowSpeedMult * dt;
 
-        // If passing near unsealed tear with low pressure -> escape upward (hemorrhage!)
         const nearTear = c.x > tearX1 + 6 && c.x < tearX2 - 6 && c.y < topWallY + 28;
         if (nearTear && s.clotLevel < 72 && s.directPressurePct < 70 && Math.random() < 0.08) {
           c.escaping = true;
@@ -287,7 +376,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
             c.y = topWallY + 14 + Math.random() * Math.max(20, botWallY - topWallY - 28);
           }
         } else {
-          // Keep inside constricting lumen
           const minY = topWallY + 11;
           const maxY = botWallY - 11;
           if (c.y < minY) c.y = minY + 2;
@@ -298,7 +386,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
           }
         }
 
-        // Draw realistic biconcave erythrocyte + glowing O2 dots
         ctx.save();
         ctx.translate(c.x, c.y);
         ctx.rotate(c.rot);
@@ -306,13 +393,12 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
         ctx.beginPath();
         ctx.ellipse(0, 0, c.rx, c.ry, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = `rgba(60, 4, 14, 0.45)`;
+        ctx.fillStyle = 'rgba(60, 4, 14, 0.45)';
         ctx.beginPath();
         ctx.ellipse(0, 0, c.rx * 0.46, c.ry * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Tiny bright cyan O2 molecules riding hemoglobin when well-oxygenated!
-        if (oxyRatio > 0.45) {
-          ctx.fillStyle = `rgba(125, 211, 252, ${oxyRatio * 0.9})`;
+        if (oxyRatio > 0.35) {
+          ctx.fillStyle = `rgba(125, 211, 252, ${Math.min(1, oxyRatio * 0.95)})`;
           ctx.beginPath();
           ctx.arc(-c.rx * 0.4, -1, 1.7, 0, Math.PI * 2);
           ctx.arc(c.rx * 0.4, 1, 1.7, 0, Math.PI * 2);
@@ -321,11 +407,9 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
         ctx.restore();
       }
 
-      // Draw Activated Platelets & Secondary Fibrin Mesh bridging the tear!
       const stuckQuota = Math.round((s.clotLevel / 100) * 16);
       platelets.forEach((p, idx) => {
         if (idx < stuckQuota) {
-          // Clumped platelets sealing the tear!
           const px = tearX1 + 6 + ((idx * 17) % (tearX2 - tearX1 - 12));
           const py = topWallY - 4 + ((idx * 7) % 14);
           ctx.fillStyle = '#fde047';
@@ -346,7 +430,6 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
         }
       });
 
-      // Cross-linked Golden-White Fibrin Strands when clotLevel > 22
       if (s.clotLevel > 22) {
         const cf = (s.clotLevel - 22) / 78;
         ctx.save();
@@ -363,22 +446,29 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
         ctx.restore();
       }
 
-      // Hypothermia Frost Visual Indicator if Temp < 35.5°C
       if (s.tempC < 35.5) {
         ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
         ctx.fillRect(0, 0, W, H);
         ctx.fillStyle = '#7dd3fc';
-        ctx.font = 'bold 12px "Segoe UI", Arial';
+        ctx.font = 'bold 11.5px "Segoe UI", Arial';
         ctx.textAlign = 'left';
-        ctx.fillText(`❄️ היפותרמיה (${s.tempC.toFixed(1)}°C) — אנזימי הקרישה איטיים ב-${Math.round((1 - hypoFactor) * 100)}%!`, 14, 22);
+        ctx.fillText(`❄️ היפותרמיה (${s.tempC.toFixed(1)}°C) — אנזימי קרישה ${Math.round(hypoFactor * anticoag * 100)}%`, 14, 22);
+      } else if (anticoag < 0.95) {
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 11.5px "Segoe UI", Arial';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          `💊 מדלל דם פעיל (${anticoag <= 0.6 ? 'אליקוויס 55%' : 'אספירין 72%'}) — האטת בניית פיברין!`,
+          14,
+          22
+        );
       }
 
-      // Live Scope Legend
       ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
       ctx.font = 'bold 11.5px "Segoe UI", Arial';
       ctx.textAlign = 'right';
       ctx.fillText(
-        `קוטר כלי דם: ${Math.round((1 - vaso * 0.42) * 100)}% (כיווץ ${Math.round(vaso * 100)}%)  •  קריש פיברין: ${Math.round(s.clotLevel)}%`,
+        `קוטר כלי דם: ${Math.round((1 - vaso * 0.42) * 100)}%  •  קריש פיברין: ${Math.round(s.clotLevel)}%  •  SaO₂ ${s.saO2}%`,
         W - 14,
         H - 12
       );
@@ -397,13 +487,13 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
   const getNodeStatus = (id) => {
     if (id === 'trigger_loss') return bloodLossPct >= 30 ? 'crit' : bloodLossPct >= 10 ? 'warn' : 'ok';
     if (id === 'preload_drop') return bloodLossPct >= 28 ? 'crit' : bloodLossPct >= 12 ? 'warn' : 'ok';
-    if (id === 'baroreceptors') return bloodLossPct >= 12 || airwayBlockPct >= 30 ? 'warn' : 'ok';
-    if (id === 'tachycardia') return hr >= 125 ? 'crit' : hr >= 98 ? 'warn' : 'ok';
-    if (id === 'vasoconstriction') return vasoconstriction >= 0.7 ? 'crit' : vasoconstriction >= 0.3 ? 'warn' : 'ok';
-    if (id === 'respiratory_comp') return spo2 < 90 || rr >= 28 ? 'crit' : rr >= 20 || airwayBlockPct > 15 ? 'warn' : 'ok';
-    if (id === 'decompensation') return sbp < 95 ? 'crit' : sbp < 110 ? 'warn' : 'ok';
-    if (id === 'cerebral_hypoxia') return avpu === 'P' || avpu === 'U' ? 'crit' : avpu === 'V' ? 'warn' : 'ok';
-    if (id === 'lethal_triad') return tempC <= 35.0 || (bloodLossPct >= 30 && tempC <= 35.8) ? 'crit' : tempC < 36.0 ? 'warn' : 'ok';
+    if (id === 'baroreceptors') return bloodLossPct >= 12 || airwayBlockPct >= 30 || snap.cushingActive ? 'warn' : 'ok';
+    if (id === 'tachycardia') return snap.hr >= 125 || (betaBlocker && bloodLossPct >= 25) ? 'crit' : snap.hr >= 98 ? 'warn' : 'ok';
+    if (id === 'vasoconstriction') return snap.vasoconstriction >= 0.7 ? 'crit' : snap.vasoconstriction >= 0.3 ? 'warn' : 'ok';
+    if (id === 'respiratory_comp') return snap.saO2 < 90 || snap.rr >= 28 ? 'crit' : snap.rr >= 20 || airwayBlockPct > 15 ? 'warn' : 'ok';
+    if (id === 'decompensation') return snap.sbp < 95 || snap.map < 65 ? 'crit' : snap.sbp < 110 ? 'warn' : 'ok';
+    if (id === 'cerebral_hypoxia') return snap.avpu === 'P' || snap.avpu === 'U' || snap.cpp < 60 ? 'crit' : snap.avpu === 'V' || snap.cushingActive ? 'warn' : 'ok';
+    if (id === 'lethal_triad') return snap.lethalTriadActive || tempC <= 35.0 ? 'crit' : tempC < 36.0 || anticoagulantFactor < 0.9 ? 'warn' : 'ok';
     return 'ok';
   };
 
@@ -412,25 +502,25 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
 
   return (
     <div className="phys-lab-layout">
-      {/* RIGHT COLUMN: WHAT-IF SANDBOX CONTROLS + EXPERIMENT PRESETS */}
+      {/* RIGHT COLUMN: 8 INTERACTIVE CONTROLS + PRESETS */}
       <aside className="panel phys-controls-col">
         <div className="panel-header">
           <div className="panel-title">
             <Sliders size={16} className="text-sky" />
             <span>מעבדת ניסויים — "מה קורה אם...?"</span>
           </div>
-          <button type="button" className="mini-chip" onClick={syncFromLiveTrauma} title="טען נתונים מהפצוע החי בטאב 1">
-            <RefreshCw size={12} /> סנכרן פצוע
+          <button type="button" className="mini-chip" onClick={syncFromLiveTrauma} title="טען נתונים מהפצוע החי בטאב הטראומה">
+            <RefreshCw size={12} /> סנכרן
           </button>
         </div>
 
         <div className="phys-controls-body">
-          {/* 4 Interactive Sliders */}
+          {/* Core 4 Sliders */}
           <div className="sandbox-slider-card">
             <div className="slider-head">
               <span>🩸 איבוד דם מהגוף</span>
               <strong style={{ color: bloodLossPct >= 30 ? '#fca5a5' : '#fcd34d' }}>
-                {bloodLossPct}% ({bloodLostMl} מ"ל)
+                {bloodLossPct}% ({snap.lostMl} מ"ל)
               </strong>
             </div>
             <input
@@ -440,8 +530,9 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
               value={bloodLossPct}
               onChange={(e) => setBloodLossPct(Number(e.target.value))}
               className="peel-slider"
+              aria-label="אחוז איבוד דם"
             />
-            <div className="slider-sub">0% תקין • 15–29% הלם מפוצה • 30%+ צניחת לחץ דם</div>
+            <div className="slider-sub">שלב הלם ATLS: {snap.shockClass === 0 ? 'תקין' : `שלב ${snap.shockClass}`}</div>
           </div>
 
           <div className="sandbox-slider-card">
@@ -457,8 +548,9 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
               value={tempC}
               onChange={(e) => setTempC(Number(e.target.value))}
               className="peel-slider"
+              aria-label="חום גוף"
             />
-            <div className="slider-sub">מתחת ל-35.5°C: אנזימי קרישת הדם מאטים דרמטית!</div>
+            <div className="slider-sub">פעילות אנזימי קרישה: <strong>{snap.enzymePct}%</strong></div>
           </div>
 
           <div className="sandbox-slider-card">
@@ -473,8 +565,9 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
               value={airwayBlockPct}
               onChange={(e) => setAirwayBlockPct(Number(e.target.value))}
               className="peel-slider"
+              aria-label="חסימת אוורור"
             />
-            <div className="slider-sub">ראה במיקרוסקופ כיצד כדוריות הדם מאבדות מולקולות O₂!</div>
+            <div className="slider-sub">גורם להורדת SaO₂ וצבירת EtCO₂!</div>
           </div>
 
           <div className="sandbox-slider-card">
@@ -489,20 +582,109 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
               value={directPressurePct}
               onChange={(e) => setDirectPressurePct(Number(e.target.value))}
               className="peel-slider"
+              aria-label="עוצמת לחץ ישיר"
             />
-            <div className="slider-sub">העלה ל-90% לבניית קריש פיברין — ואז הורד ל-0% וצפה בהרס הקריש!</div>
+            <div className="slider-sub">רציף ללא קפיצות — העלה ל-90% ואז הורד ל-0% לצפייה בקריעת הקריש!</div>
+          </div>
+
+          {/* NEW CONTROL 5: Anticoagulants */}
+          <div className="sandbox-slider-card">
+            <div className="slider-head">
+              <span><Pill size={13} style={{ verticalAlign: 'middle' }} /> מדללי דם (Anticoagulants)</span>
+              <strong style={{ color: anticoagulantFactor < 1 ? '#fde68a' : '#6ee7b7' }}>
+                {anticoagulantFactor === 1 ? 'ללא' : anticoagulantFactor === 0.72 ? 'אספירין (72%)' : 'אליקוויס (55%)'}
+              </strong>
+            </div>
+            <div className="segmented" style={{ width: '100%' }}>
+              {[
+                { val: 1.0, label: 'ללא' },
+                { val: 0.72, label: 'אספירין' },
+                { val: 0.55, label: 'אליקוויס' },
+              ].map((opt) => (
+                <button
+                  key={opt.val}
+                  type="button"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  className={Math.abs(anticoagulantFactor - opt.val) < 0.02 ? 'active' : ''}
+                  onClick={() => setAnticoagulantFactor(opt.val)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="slider-sub">מאט את מפל הקרישה וטוויית הפיברין במיקרוסקופ!</div>
+          </div>
+
+          {/* NEW CONTROL 6: Beta-Blocker Toggle */}
+          <div className="sandbox-slider-card">
+            <div className="slider-head">
+              <span><Shield size={13} style={{ verticalAlign: 'middle' }} /> חוסמי בטא (Beta-Blocker)</span>
+              <button
+                type="button"
+                className={`mini-chip ${betaBlocker ? 'active' : ''}`}
+                style={{
+                  borderColor: betaBlocker ? '#f59e0b' : undefined,
+                  background: betaBlocker ? 'rgba(245,158,11,0.22)' : undefined,
+                  color: betaBlocker ? '#fde68a' : undefined,
+                }}
+                onClick={() => setBetaBlocker((v) => !v)}
+              >
+                {betaBlocker ? 'פעיל (תקרת HR 82!) ✓' : 'כבוי'}
+              </button>
+            </div>
+            <div className="slider-sub">ממסך טכיקרדיה מפצה בהלם — סכנת פספוס הלם עמוק!</div>
+          </div>
+
+          {/* NEW CONTROL 7: Supplemental Oxygen */}
+          <div className="sandbox-slider-card">
+            <div className="slider-head">
+              <span><Wind size={13} style={{ verticalAlign: 'middle' }} /> חמצן משלים (L/min)</span>
+              <strong style={{ color: oxygenLpm > 0 ? '#38bdf8' : '#94a3b8' }}>{oxygenLpm} ל׳/דק׳</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={15}
+              step={1}
+              value={oxygenLpm}
+              onChange={(e) => setOxygenLpm(Number(e.target.value))}
+              className="peel-slider"
+              aria-label="חמצן משלים בליטרים לדקה"
+            />
+            <div className="slider-sub">0 (אוויר חדר 21%) ➔ 15 ל׳/דק׳ (מסיכת העשרה ~95%)</div>
+          </div>
+
+          {/* NEW CONTROL 8: ICP / Cushing's Triad */}
+          <div className="sandbox-slider-card">
+            <div className="slider-head">
+              <span><Brain size={13} style={{ verticalAlign: 'middle' }} /> לחץ תוך-גולגולתי (ICP)</span>
+              <strong style={{ color: snap.cushingActive ? '#fca5a5' : '#6ee7b7' }}>
+                {icpMmHg} mmHg {snap.cushingActive ? '⚠️ קושינג!' : ''}
+              </strong>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={45}
+              step={1}
+              value={icpMmHg}
+              onChange={(e) => setIcpMmHg(Number(e.target.value))}
+              className="peel-slider"
+              aria-label="לחץ תוך גולגולתי"
+            />
+            <div className="slider-sub">תקין 10–15 • מעל 22: משולש קושינג (↑SBP + ↓HR) וירידת CPP!</div>
           </div>
 
           {/* Preset Experiments */}
           <div>
-            <div className="tool-section-label"><span>🧪 ניסויים מודרכים בלחיצה אחת</span></div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="tool-section-label"><span>🧪 ניסויים מודרכים בלחיצה אחת ({LAB_PRESETS.length})</span></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {LAB_PRESETS.map((pr) => (
                 <button
                   key={pr.id}
                   type="button"
                   className="preset-exp-btn"
-                  onClick={() => applyPreset(pr)}
+                  onClick={() => applyParams(pr)}
                 >
                   <strong>{pr.name}</strong>
                   <span>{pr.desc}</span>
@@ -515,14 +697,250 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
 
       {/* CENTER & LEFT MAIN LAB AREA */}
       <section className="phys-main-col">
-        {/* Live Calculated Vitals Strip */}
+        {/* TOP MODE BAR: PREDICT-OBSERVE-EXPLAIN TOGGLE + ALERTS */}
+        <div
+          className="panel"
+          style={{
+            padding: '9px 13px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => setPoeOpen((v) => !v)}
+              style={{
+                background: poeOpen
+                  ? 'linear-gradient(135deg, #7c3aed, #5b21b6)'
+                  : 'rgba(124, 58, 237, 0.18)',
+                border: '1px solid #a78bfa',
+                color: '#fff',
+                borderRadius: 8,
+                padding: '6px 12px',
+                fontSize: '0.79rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <HelpCircle size={15} />
+              <span>
+                {poeOpen ? 'הסתר אתגר "נבא לפני שתנסה"' : '🧠 מצב חידון מדעי: "נבא לפני שתנסה" (6 אתגרים)'}
+              </span>
+            </button>
+            <span style={{ fontSize: '0.74rem', color: '#c4b5fd', fontWeight: 700 }}>
+              הושלמו {poeCompletedCount}/{PHYSIOLOGY_PREDICTION_CHALLENGES.length} ({poeCorrectCount} נכונות)
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {snap.cushingActive && (
+              <span style={{ padding: '3px 9px', borderRadius: 99, background: 'rgba(127,29,29,0.55)', border: '1px solid #ef4444', color: '#fecaca', fontSize: '0.72rem', fontWeight: 800 }}>
+                🧠 משולש קושינג פעיל (ICP {snap.icpMmHg} • CPP {snap.cpp})!
+              </span>
+            )}
+            {betaBlocker && bloodLossPct >= 20 && (
+              <span style={{ padding: '3px 9px', borderRadius: 99, background: 'rgba(120,53,15,0.55)', border: '1px solid #f59e0b', color: '#fde68a', fontSize: '0.72rem', fontWeight: 800 }}>
+                🛡️ חוסם בטא ממסך דופק בהלם!
+              </span>
+            )}
+            {snap.lethalTriadActive && (
+              <span style={{ padding: '3px 9px', borderRadius: 99, background: 'rgba(127,29,29,0.65)', border: '1px solid #ef4444', color: '#fecaca', fontSize: '0.72rem', fontWeight: 800 }}>
+                ⚠️ המשולש הקטלני פעיל (חמצת pH {snap.arterialPh} + היפותרמיה + הפרעת קרישה)!
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* PREDICT-OBSERVE-EXPLAIN (POE) INTERACTIVE CHALLENGE PANEL */}
+        {poeOpen && (
+          <div
+            className="panel"
+            style={{
+              padding: '13px 15px',
+              border: '1.5px solid rgba(167, 139, 250, 0.55)',
+              background: 'rgba(17, 24, 46, 0.94)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 900, color: '#ddd6fe', fontSize: '0.92rem' }}>
+                <Award size={18} style={{ color: '#a78bfa' }} />
+                <span>נבא לפני שתנסה (Predict → Observe → Explain) — {activeChallenge.title}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {PHYSIOLOGY_PREDICTION_CHALLENGES.map((ch, idx) => {
+                  const res = poeAnswers[ch.id];
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setPoeIndex(idx)}
+                      style={{
+                        width: 28,
+                        height: 26,
+                        borderRadius: 6,
+                        border: `1px solid ${poeIndex === idx ? '#a78bfa' : res ? (res.correct ? '#10b981' : '#ef4444') : 'var(--border)'}`,
+                        background: poeIndex === idx ? 'rgba(124,58,237,0.35)' : res ? (res.correct ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)') : 'rgba(15,23,42,0.8)',
+                        color: '#fff',
+                        fontSize: '0.73rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                      }}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+                <button type="button" className="mini-chip" onClick={resetPoeQuiz}>איפוס</button>
+              </div>
+            </div>
+
+            <div style={{ fontSize: '0.84rem', color: '#f8fafc', fontWeight: 600 }}>
+              {activeChallenge.question}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {activeChallenge.options.map((opt) => {
+                const answered = Boolean(activePoeResult);
+                const isChosen = activePoeResult?.selectedId === opt.id;
+                const isRight = opt.id === activeChallenge.correctId;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={answered}
+                    onClick={() => handleSubmitPrediction(opt.id)}
+                    style={{
+                      textAlign: 'right',
+                      padding: '8px 11px',
+                      borderRadius: 8,
+                      border: `1.5px solid ${
+                        answered
+                          ? isRight
+                            ? '#10b981'
+                            : isChosen
+                              ? '#ef4444'
+                              : 'var(--border)'
+                          : 'rgba(148,163,184,0.28)'
+                      }`,
+                      background: answered
+                        ? isRight
+                          ? 'rgba(6, 78, 59, 0.4)'
+                          : isChosen
+                            ? 'rgba(127, 29, 29, 0.4)'
+                            : 'rgba(15, 23, 42, 0.6)'
+                        : 'rgba(22, 34, 58, 0.85)',
+                      color: '#f8fafc',
+                      fontSize: '0.79rem',
+                      fontWeight: 700,
+                      cursor: answered ? 'default' : 'pointer',
+                      fontFamily: 'inherit',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    {answered && isRight && <CheckCircle2 size={15} style={{ color: '#34d399', flexShrink: 0 }} />}
+                    {answered && isChosen && !isRight && <XCircle size={15} style={{ color: '#f87171', flexShrink: 0 }} />}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activePoeResult && (
+              <div
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 9,
+                  background: activePoeResult.correct ? 'rgba(6, 78, 59, 0.35)' : 'rgba(120, 53, 15, 0.38)',
+                  border: `1px solid ${activePoeResult.correct ? '#10b981' : '#f59e0b'}`,
+                  fontSize: '0.79rem',
+                  color: '#f8fafc',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <strong style={{ color: activePoeResult.correct ? '#6ee7b7' : '#fde68a' }}>
+                    {activePoeResult.correct ? '🎉 ניבוי מדויק! ' : '💡 צפה בניסוי החי למטה וראה למה: '}
+                  </strong>
+                  {activeChallenge.explanation}
+                </div>
+                {poeIndex < PHYSIOLOGY_PREDICTION_CHALLENGES.length - 1 && (
+                  <button
+                    type="button"
+                    className="mini-chip active"
+                    onClick={() => setPoeIndex((i) => i + 1)}
+                  >
+                    לאתגר הבא ←
+                  </button>
+                )}
+              </div>
+            )}
+
+            {poeSaved && (
+              <div style={{ fontSize: '0.75rem', color: '#6ee7b7', fontWeight: 700 }}>
+                ✓ השלמת את כל 6 אתגרי "נבא לפני שתנסה" ({poeCorrectCount}/6) — הציון נשמר במעקב הלמידה (LearningStore)!
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* PRIMARY VITALS RIBBON */}
         <div className="phys-vitals-ribbon">
-          <div className="pv-chip"><span>❤️ דופק</span><strong style={{ color: '#34d399' }}>{hr} BPM</strong></div>
-          <div className="pv-chip"><span>🩺 לחץ דם</span><strong style={{ color: '#f472b6' }}>{sbp}/{dbp} (MAP {map})</strong></div>
-          <div className="pv-chip"><span>🫁 נשימה</span><strong style={{ color: '#38bdf8' }}>{rr} /דקה</strong></div>
-          <div className="pv-chip"><span>🫧 SpO₂</span><strong style={{ color: spo2 < 90 ? '#fca5a5' : '#60a5fa' }}>{spo2}%</strong></div>
-          <div className="pv-chip"><span>🧠 AVPU</span><strong style={{ color: avpu === 'A' ? '#6ee7b7' : '#fca5a5' }}>{avpu}</strong></div>
-          <div className="pv-chip"><span>🧬 יעילות קרישה</span><strong style={{ color: '#fcd34d' }}>{clotEfficiencyPct}%</strong></div>
+          <div className="pv-chip"><span>❤️ דופק</span><strong style={{ color: '#34d399' }}>{snap.hr} BPM</strong></div>
+          <div className="pv-chip"><span>🩺 לחץ דם</span><strong style={{ color: '#f472b6' }}>{snap.sbp}/{snap.dbp} (MAP {snap.map})</strong></div>
+          <div className="pv-chip"><span>🫁 נשימה</span><strong style={{ color: '#38bdf8' }}>{snap.rr} /דקה</strong></div>
+          <div className="pv-chip"><span>🫧 SaO₂</span><strong style={{ color: snap.saO2 < 90 ? '#fca5a5' : '#60a5fa' }}>{snap.saO2}%</strong></div>
+          <div className="pv-chip"><span>🧠 AVPU / GCS</span><strong style={{ color: snap.avpu === 'A' ? '#6ee7b7' : '#fca5a5' }}>{snap.avpu} ({snap.gcs})</strong></div>
+          <div className="pv-chip"><span>🧬 יעילות קרישה</span><strong style={{ color: snap.clotEfficiencyPct < 45 ? '#fca5a5' : '#fcd34d' }}>{snap.clotEfficiencyPct}%</strong></div>
+        </div>
+
+        {/* ADVANCED DERIVED HEMODYNAMICS & METABOLISM RIBBON */}
+        <div className="phys-vitals-ribbon">
+          <div className="pv-chip">
+            <span>💓 CO / SV</span>
+            <strong style={{ color: snap.coLpm < 4.0 ? '#fca5a5' : '#7dd3fc' }}>{snap.coLpm} L/m ({snap.svMl}mL)</strong>
+          </div>
+          <div className="pv-chip">
+            <span>🩸 SVR</span>
+            <strong style={{ color: snap.svrDynes > 1700 ? '#fde68a' : '#cbd5e1' }}>{snap.svrDynes} dyn</strong>
+          </div>
+          <div className="pv-chip">
+            <span>🧠 CPP (MAP−ICP)</span>
+            <strong style={{ color: snap.cpp < 60 ? '#fca5a5' : '#6ee7b7' }}>{snap.cpp} mmHg</strong>
+          </div>
+          <div className="pv-chip">
+            <span>📡 PI / Shock Idx</span>
+            <strong style={{ color: snap.perfusionIndex < 1.2 || snap.shockIndex >= 1.0 ? '#fca5a5' : '#a7f3d0' }}>
+              {snap.perfusionIndex} / {snap.shockIndex}
+            </strong>
+          </div>
+          <div className="pv-chip">
+            <span>💨 EtCO₂</span>
+            <strong style={{ color: snap.etco2 < 28 || snap.etco2 > 46 ? '#fde68a' : '#fbbf24' }}>{snap.etco2} mmHg</strong>
+          </div>
+          <div className="pv-chip">
+            <span>🧪 לקטט / pH</span>
+            <strong style={{ color: snap.arterialPh < 7.32 ? '#fca5a5' : '#6ee7b7' }}>
+              {snap.lactateMmol} / {snap.arterialPh}
+            </strong>
+          </div>
         </div>
 
         {/* 1. LIVE INTRAVASCULAR MICROSCOPE */}
@@ -530,33 +948,38 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
           <div className="panel-header">
             <div className="panel-title">
               <Microscope size={16} className="text-sky" />
-              <span>מיקרוסקופ תוך-וסקולרי חי — תאים, חמצן, טסיות, פיברין וכיווץ כלי דם</span>
+              <span>מיקרוסקופ תוך-וסקולרי חי — תאים, חמצן, טסיות, פיברין, מדללי דם וכיווץ כלי דם</span>
             </div>
             <span className="panel-badge">הגדלה ×400 (חי)</span>
           </div>
 
           <div className="microscope-host">
             <canvas ref={canvasRef} className="microscope-canvas" />
-            {clotBurstNotice && <div className="microscope-alert">{clotBurstNotice}</div>}
+            {clotBurstNotice && (
+              <div className="microscope-alert">
+                <AlertTriangle size={14} style={{ verticalAlign: 'middle', marginLeft: 5 }} />
+                {clotBurstNotice}
+              </div>
+            )}
           </div>
 
           <div style={{ padding: '10px 13px', borderTop: '1px solid var(--border)' }}>
             <DeepDiveBox
-              title="מה רואים עכשיו במיקרוסקופ"
-              simpleText="הדיסקיות האדומות הן כדוריות דם אדומות הנושאות מולקולות חמצן כחולות (O₂), הנקודות הצהובות הן טסיות דם, ודפנות כלי הדם מתכווצות בזמן הלם (Vasoconstriction)."
-              deepText="בשנייה שנפער קרע בדופן האנדותל, נחשף קולגן תת-אנדותליאלי שגורם לטסיות להידבק וליצור פקק ראשוני (Primary Hemostasis). רק כאשר הלחץ הישיר מאט את מהירות הזרימה (Shear Stress) והגוף חם (>35.5°C), אנזימי הקרישה הופכים פיברינוגן לרשת פיברין יציבה (Secondary Hemostasis) הלוכדת את כדוריות הדם ואוטמת את הקרע."
-              formula="חמצון תקין: HbO₂ (אדום בהיר) • היפוקסיה: Deoxy-Hb (כחול-כהה) • היפותרמיה ➔ ↓ פעילות תרומבין וטסיות"
-              clinicalPearl="נסה להעלות את הלחץ הישיר ל-95% למשך 4 שניות, צפה בטסיות ובפיברין סוגרים את הפתח, ואז הורד פתאום ל-0% כדי לראות מדוע שחרור מוקדם הורס את הקריש!"
+              title="מה רואים עכשיו במיקרוסקופ (מנוע מאוחד)"
+              simpleText="הדיסקיות האדומות הן כדוריות דם אדומות עם מולקולות חמצן (O₂), הנקודות הצהובות הן טסיות, ודפנות כלי הדם מתכווצות בזמן הלם (Vasoconstriction)."
+              deepText="כל המספרים במעבדה מחושבים ישירות מ-PhysiologyEngine.js (ללא כפילות!). ניתן לראות כיצד אליקוויס/אספירין והיפותרמיה (<35.5°C) מאטים ישירות את טוויית רשת הפיברין, כיצד חוסמי בטא ממסכים עליית HR בזמן ש-CO צונח, וכיצד עליית ICP מעל 22 mmHg מפעילה את משולש קושינג (↑SBP, ↓HR) להצלת ה-CPP!"
+              formula="CO = HR × SV • MAP = DBP + ⅓(SBP−DBP) • CPP = MAP − ICP • Shock Index = HR ÷ SBP"
+              clinicalPearl="נסה להפעיל 'אליקוויס' + '34.0°C' ולהעלות לחץ ישיר ל-90%, ואז שחרר ל-0% כדי לצפות בהרס הקריש השביר!"
             />
           </div>
         </div>
 
-        {/* 2. INTERACTIVE LIVE CAUSAL GRAPH + DEEP DIVE INSPECTOR */}
+        {/* 2. INTERACTIVE LIVE CAUSAL GRAPH + DEEP DIVE INSPECTOR (Fixed Horizontal Edges + Keyboard Accessible!) */}
         <div className="panel">
           <div className="panel-header">
             <div className="panel-title">
               <GitBranch size={16} className="text-emerald" />
-              <span>מפת סיבה ותוצאה פיזיולוגית חיה (לחץ על כל צומת להסבר + העמקה מדעית!)</span>
+              <span>מפת סיבה ותוצאה פיזיולוגית חיה (לחץ או נווט ב-Tab + Enter להסבר!)</span>
             </div>
             <div style={{ display: 'flex', gap: 8, fontSize: '0.7rem' }}>
               <span style={{ color: '#6ee7b7' }}>● תקין</span>
@@ -577,20 +1000,36 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
                   </marker>
                 </defs>
 
-                {/* Connecting Causal Arrows */}
+                {/* Connecting Causal Arrows — FIXES the 3 diagonal horizontal edges cleanly! */}
                 {CAUSAL_EDGES.map(([fromId, toId], idx) => {
                   const a = nodeMap[fromId];
                   const b = nodeMap[toId];
                   if (!a || !b) return null;
                   const hot = getNodeStatus(fromId) !== 'ok' && getNodeStatus(toId) !== 'ok';
+                  const isHorizontal = Math.abs(a.y - b.y) < 30;
+
+                  let x1, y1, x2, y2;
+                  if (isHorizontal) {
+                    const goingLeft = b.x < a.x;
+                    x1 = goingLeft ? a.x - 98 : a.x + 98;
+                    y1 = a.y;
+                    x2 = goingLeft ? b.x + 100 : b.x - 100;
+                    y2 = b.y;
+                  } else {
+                    x1 = a.x;
+                    y1 = a.y + 24;
+                    x2 = b.x;
+                    y2 = b.y - 26;
+                  }
+
                   return (
                     <line
                       key={idx}
-                      x1={a.x}
-                      y1={a.y + 18}
-                      x2={b.x}
-                      y2={b.y - 24}
-                      stroke={hot ? '#f59e0b' : 'rgba(148,163,184,0.3)'}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={hot ? '#f59e0b' : 'rgba(148,163,184,0.35)'}
                       strokeWidth={hot ? 2.4 : 1.4}
                       strokeDasharray={hot ? '6 4' : undefined}
                       markerEnd={hot ? 'url(#arrHot)' : 'url(#arrNorm)'}
@@ -598,19 +1037,27 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
                   );
                 })}
 
-                {/* Interactive Physiological Nodes */}
+                {/* Interactive Keyboard-Accessible Physiological Nodes */}
                 {CAUSAL_NODES.map((node) => {
                   const st = getNodeStatus(node.id);
                   const isSel = selectedNodeId === node.id;
-                  const fill =
-                    st === 'crit' ? '#450a14' : st === 'warn' ? '#3b2508' : '#0b2920';
-                  const stroke =
-                    isSel ? '#38bdf8' : st === 'crit' ? '#ef4444' : st === 'warn' ? '#f59e0b' : '#10b981';
+                  const fill = st === 'crit' ? '#450a14' : st === 'warn' ? '#3b2508' : '#0b2920';
+                  const stroke = isSel ? '#38bdf8' : st === 'crit' ? '#ef4444' : st === 'warn' ? '#f59e0b' : '#10b981';
                   return (
                     <g
                       key={node.id}
-                      style={{ cursor: 'pointer' }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${node.label} — ${node.sub}`}
+                      aria-pressed={isSel}
+                      style={{ cursor: 'pointer', outline: 'none' }}
                       onClick={() => setSelectedNodeId(node.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedNodeId(node.id);
+                        }
+                      }}
                     >
                       <rect
                         x={node.x - 98}
@@ -656,8 +1103,8 @@ export default function PhysiologyLabTab({ livePhysiology, gender }) {
                     {getNodeStatus(selectedNode.id) === 'crit'
                       ? '🔴 כשל קריטי / פעילות קיצונית'
                       : getNodeStatus(selectedNode.id) === 'warn'
-                      ? '🟠 מנגנון פיצוי מופעל'
-                      : '🟢 מאוזן ותקין'}
+                        ? '🟠 מנגנון פיצוי מופעל'
+                        : '🟢 מאוזן ותקין'}
                   </strong>
                 </span>
               </div>

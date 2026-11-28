@@ -1,38 +1,109 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Layers, Scan, Info, Activity, Crosshair, Heart, Wind } from 'lucide-react';
+import { Layers, Scan, Info, Activity, Crosshair, Heart, Wind, AlertTriangle } from 'lucide-react';
 import { AXIAL_SLICE_LEVELS, ATLAS_STRUCTURES_MAP } from '../../data/atlas3DDatabase';
+import { CANONICAL_STRUCTURES_MAP, PATHOLOGY_OVERLAYS } from '../../data/canonicalAnatomyRegistry';
 import { computeArterialWave } from '../../engines/PhysiologyEngine';
 
 const CW = 320;
 const CH = 320;
 const HALF = 160;
 const SAFE_RADIUS = 132;
+const HOVER_THROTTLE_MS = 42;
 
 const IMAGING_MODES = [
   { id: 'anatomical', labelHe: 'אנטומיה צבעונית', badge: 'HISTO • ATLAS', icon: Layers },
-  { id: 'ct', labelHe: 'CT קליני (HU)', badge: 'CT • W:400 L:40', icon: Scan },
-  { id: 'mri', labelHe: 'MRI (T2)', badge: 'MRI • T2-W 3.0T', icon: Activity },
+  { id: 'ct', labelHe: 'CT קליני (HU)', badge: 'CT • HU', icon: Scan },
+  { id: 'mri', labelHe: 'MRI קליני', badge: 'MRI • 3.0T', icon: Activity },
+];
+
+const CT_WINDOW_PRESETS = [
+  { id: 'soft_tissue', labelHe: 'רקמה רכה', w: 400, l: 40, tag: 'W:400 L:40' },
+  { id: 'lung', labelHe: 'ריאות', w: 1500, l: -600, tag: 'W:1500 L:-600' },
+  { id: 'bone', labelHe: 'עצמות', w: 2000, l: 400, tag: 'W:2000 L:400' },
+  { id: 'brain', labelHe: 'מוח', w: 80, l: 40, tag: 'W:80 L:40' },
+];
+
+const MRI_SEQUENCES = [
+  { id: 'T2', labelHe: 'T2', badge: 'T2-W • TR:4000 TE:95', desc: 'נוזלים/CSF ובצקת בהירים מאוד' },
+  { id: 'T1', labelHe: 'T1', badge: 'T1-W • TR:500 TE:15', desc: 'שומן בהיר מאוד, נוזלים/CSF כהים' },
+  { id: 'FLAIR', labelHe: 'FLAIR', badge: 'FLAIR • TI:2500', desc: 'דיכוי CSF (כהה) והבלטת בצקת/דימום!' },
 ];
 
 const CT_HU_LEGEND = [
-  { label: 'אוויר', hu: '-1000', bg: '#070a0f', text: '#94a3b8' },
-  { label: 'ריאה', hu: '-800', bg: '#18202a', text: '#cbd5e1' },
-  { label: 'שומן', hu: '-100', bg: '#303945', text: '#cbd5e1' },
-  { label: 'רקמה', hu: '+50', bg: '#737f8e', text: '#0b1324' },
-  { label: 'ניגוד', hu: '+220', bg: '#cbd6e4', text: '#0b1324' },
-  { label: 'עצם', hu: '+1000', bg: '#f8fafc', text: '#0b1324' },
+  { label: 'אוויר', hu: -1000, huText: '-1000' },
+  { label: 'ריאה', hu: -750, huText: '-750' },
+  { label: 'שומן', hu: -100, huText: '-100' },
+  { label: 'רקמה', hu: 50, huText: '+50' },
+  { label: 'ניגוד', hu: 220, huText: '+220' },
+  { label: 'עצם', hu: 1000, huText: '+1000' },
 ];
 
-const MRI_T2_LEGEND = [
-  { label: 'אוויר/עצם', signal: 'כהה', bg: '#0d131d', text: '#94a3b8' },
-  { label: 'זרימת דם', signal: 'Flow Void', bg: '#1a2434', text: '#cbd5e1' },
-  { label: 'שריר/כבד', signal: 'בינוני', bg: '#4b5769', text: '#f1f5f9' },
-  { label: 'איבר/מוח', signal: 'בהיר', bg: '#8a9ab0', text: '#0b1324' },
-  { label: 'שומן/CSF', signal: 'היפר-אינטנסי', bg: '#e6effc', text: '#0b1324' },
-];
+const MRI_LEGENDS = {
+  T2: [
+    { label: 'אוויר/עצם', signal: 'כהה', bg: '#0d131d', text: '#94a3b8' },
+    { label: 'זרימת דם', signal: 'Flow Void', bg: '#1a2434', text: '#cbd5e1' },
+    { label: 'שריר/כבד', signal: 'בינוני', bg: '#4b5769', text: '#f1f5f9' },
+    { label: 'מוח/כליה', signal: 'בהיר', bg: '#8a9ab0', text: '#0b1324' },
+    { label: 'CSF/בצקת', signal: 'היפר-אינטנסי', bg: '#e6effc', text: '#0b1324' },
+  ],
+  T1: [
+    { label: 'אוויר/CSF', signal: 'כהה מאוד', bg: '#121926', text: '#94a3b8' },
+    { label: 'עצם קליפתית', signal: 'כהה', bg: '#1e2736', text: '#cbd5e1' },
+    { label: 'שריר/טחול', signal: 'בינוני', bg: '#647285', text: '#f8fafc' },
+    { label: 'כבד/מוח', signal: 'בהיר', bg: '#9ba9bc', text: '#0b1324' },
+    { label: 'שומן/דם', signal: 'היפר-אינטנסי', bg: '#eff4fb', text: '#0b1324' },
+  ],
+  FLAIR: [
+    { label: 'אוויר/CSF', signal: 'מדוכא (כהה)', bg: '#0c111b', text: '#94a3b8' },
+    { label: 'עצם/זרימה', signal: 'כהה', bg: '#1d2636', text: '#cbd5e1' },
+    { label: 'שריר/כבד', signal: 'בינוני', bg: '#4e5b6e', text: '#f1f5f9' },
+    { label: 'רקמת מוח', signal: 'בהיר', bg: '#a3b2c6', text: '#0b1324' },
+    { label: 'פתולוגיה/בצקת', signal: 'זוהר!', bg: '#f1f7ff', text: '#0b1324' },
+  ],
+};
+
+const SLICE_CHIP_BY_ID = {
+  head_brain: 'גולגולת',
+  neck_c5: 'צוואר C5',
+  clavicle_t1: 'בריח T1',
+  upper_thorax_t3: 'חזה T3',
+  mid_thorax_t6: 'לב T6',
+  upper_arm_mid: 'זרוע',
+  upper_abdomen_t11: 'כבד T11',
+  mid_abdomen_l2: 'כליות L2',
+  forearm_mid: 'אמה',
+  pelvis_s1: 'אגן S1',
+  pelvis_bladder: 'שלפוחית',
+  mid_thigh: 'ירך',
+  knee_level: 'ברך',
+  mid_calf: 'שוק',
+};
+
+// Realistic anatomical single-contour half-width in centimeters for calibrated 5cm ruler
+const SLICE_HALF_WIDTH_CM = {
+  head_brain: 8.2,
+  neck_c5: 6.4,
+  clavicle_t1: 18.2,
+  upper_thorax_t3: 17.5,
+  mid_thorax_t6: 16.8,
+  upper_abdomen_t11: 16.2,
+  mid_abdomen_l2: 15.6,
+  pelvis_s1: 17.0,
+  pelvis_bladder: 16.5,
+  upper_arm_mid: 5.4,
+  forearm_mid: 4.5,
+  mid_thigh: 8.4,
+  knee_level: 6.2,
+  mid_calf: 5.8,
+};
+
+function getStructureInfo(id) {
+  if (!id) return null;
+  return CANONICAL_STRUCTURES_MAP?.[id] || ATLAS_STRUCTURES_MAP?.[id] || null;
+}
 
 /* ==========================================================================
-   COLOR & RADIOLOGICAL PHYSICS HELPERS
+   COLOR & RADIOLOGICAL PHYSICS HELPERS (CT Window/Level + MRI T2/T1/FLAIR)
    ========================================================================== */
 
 function parseColorToRgb(colorStr, fallback = [148, 163, 184]) {
@@ -106,6 +177,12 @@ function getSliceHeightPct(slice) {
   return n <= 1 && n > 0 ? Math.round(n * 100) : Math.round(n);
 }
 
+function getSliceStack(slice) {
+  if (slice?.stack === 'limb' || slice?.stack === 'torso') return slice.stack;
+  if (slice?.bodyContour?.dualLimb) return 'limb';
+  return 'torso';
+}
+
 function getSliceCode(slice) {
   if (!slice) return 'T6';
   if (slice.code) return String(slice.code).split(/[—–]/)[0].trim();
@@ -115,6 +192,7 @@ function getSliceCode(slice) {
   const match = combined.match(/\b(C\d+|T\d+|L\d+|S\d+)\b/i);
   if (match) return match[1].toUpperCase();
   if (/skull|brain|head|גולגולת|מוח/i.test(combined)) return 'Cranium';
+  if (/bladder|שלפוחית/i.test(combined)) return 'Pelvis';
   if (/forearm|אמה/i.test(combined)) return 'Forearm';
   if (/humerus|upper_arm|זרוע/i.test(combined)) return 'Humerus';
   if (/thigh|femur|ירך/i.test(combined)) return 'Femur';
@@ -123,48 +201,15 @@ function getSliceCode(slice) {
   return String(slice.id || 'AX').slice(0, 6).toUpperCase();
 }
 
-const SLICE_CHIP_BY_ID = {
-  head_brain: 'גולגולת',
-  neck_c5: 'צוואר C5',
-  upper_thorax_t3: 'חזה T3',
-  mid_thorax_t6: 'לב T6',
-  upper_arm_mid: 'זרוע',
-  upper_abdomen_t11: 'כבד T11',
-  mid_abdomen_l2: 'כליות L2',
-  forearm_mid: 'אמה',
-  pelvis_s1: 'אגן S1',
-  mid_thigh: 'ירך',
-  knee_level: 'ברך',
-  mid_calf: 'שוק',
-};
-
 function getSliceChipLabel(slice) {
   if (!slice) return '';
   if (slice.shortHe) return slice.shortHe;
   if (slice.chipHe) return slice.chipHe;
   if (slice.shortLabel) return slice.shortLabel;
-  if (slice.chipLabel) return slice.chipLabel;
-  if (slice.badgeHe) return slice.badgeHe;
   if (slice.id && SLICE_CHIP_BY_ID[slice.id]) return SLICE_CHIP_BY_ID[slice.id];
-
   const title = String(slice.titleHe || slice.id || '');
-  const code = getSliceCode(slice);
-  if (/גולגולת|מוח/.test(title)) return 'גולגולת';
-  if (/צוואר/.test(title)) return code.startsWith('C') ? `צוואר ${code}` : 'צוואר C5';
-  if (/לב/.test(title)) return code.startsWith('T') ? `לב ${code}` : 'לב T6';
-  if (/חזה/.test(title)) return code.startsWith('T') ? `חזה ${code}` : 'חזה T3';
-  if (/כבד/.test(title)) return code.startsWith('T') ? `כבד ${code}` : 'כבד T11';
-  if (/כליות/.test(title)) return code.startsWith('L') ? `כליות ${code}` : 'כליות L2';
-  if (/אגן/.test(title)) return code.startsWith('S') ? `אגן ${code}` : 'אגן S1';
-  if (/אמה/.test(title)) return 'אמה';
-  if (/זרוע/.test(title)) return 'זרוע';
-  if (/ירך/.test(title)) return 'ירך';
-  if (/ברך/.test(title)) return 'ברך';
-  if (/שוק/.test(title)) return 'שוק';
-
   const trimmed = title.split(/[—–\-:(]/)[0].trim();
-  const words = trimmed.split(/\s+/).slice(0, 2).join(' ');
-  return words || title.slice(0, 12);
+  return trimmed.split(/\s+/).slice(0, 2).join(' ') || title.slice(0, 12);
 }
 
 function parseHuNumber(shape, structure) {
@@ -203,27 +248,28 @@ function classifyTissue(shape, structure) {
   if (/vein|vena|jugular|saphen|cava|וריד|נבוב/.test(token)) return 'vein';
   if (shape?.pulseType === 'lung' || /lung|pulmon|ריאה|ריאות/.test(token)) return 'lung';
   if (/trachea|airway|bronch|larynx|sinus|air|קנה נשימה|נתיב אוויר|אוויר/.test(token)) return 'air';
-  if (/csf|ventricle_brain|fluid|bladder|gallbladder|urine|נוזל|שלפוחית/.test(token)) return 'fluid';
-  if (/skull|cranium|bone|verteb|rib|sternum|femur|tibia|fibula|humerus|radius|ulna|pelvis|sacrum|ilium|clavicle|patella|עצם|גולגולת|חוליה|צלע|אגן|ירך|שוקה/.test(token)) return 'bone';
+  if (/csf|ventricle|fluid|bladder|gallbladder|urine|נוזל|שלפוחית|מרה/.test(token)) return 'fluid';
+  if (/skull|cranium|bone|verteb|rib|sternum|femur|tibia|fibula|humerus|radius|ulna|pelvis|sacrum|ilium|clavicle|scapula|patella|עצם|גולגולת|חוליה|צלע|אגן|ירך|שוקה|בריח|שכמה/.test(token)) return 'bone';
   if (/brain|cerebr|cortex|stem|cerebell|מוח/.test(token)) return 'brain';
   if (/spinal|cord|nerve|sciatic|vagus|plexus|median|radial_n|עצב|חוט השדרה/.test(token)) return 'nerve';
   if (/liver|hepat|כבד/.test(token)) return 'liver';
   if (/spleen|טחול/.test(token)) return 'spleen';
   if (/kidney|renal|כליה|כליות/.test(token)) return 'kidney';
+  if (/pancreas|thyroid|prostate|uterus|לבלב|תריס|ערמונית|רחם/.test(token)) return 'organ';
   if (/stomach|bowel|intest|colon|esophag|קיבה|מעי|ושט/.test(token)) return 'bowel';
   if (/fat|adipos|שומן/.test(token)) return 'fat';
   if (/cartilage|disc|סחוס/.test(token)) return 'cartilage';
-  if (/muscle|musc|שריר|סרעפת/.test(token)) return 'muscle';
+  if (/muscle|musc|שריר|סרעפת|עכוז|ירך/.test(token)) return 'muscle';
   return 'organ';
 }
 
 function inferDefaultHu(tissue) {
   switch (tissue) {
     case 'air': return -980;
-    case 'lung': return -820;
+    case 'lung': return -780;
     case 'fat': return -95;
     case 'fluid': return 8;
-    case 'bowel': return -40;
+    case 'bowel': return -35;
     case 'brain': return 36;
     case 'nerve': return 32;
     case 'muscle': return 48;
@@ -235,7 +281,7 @@ function inferDefaultHu(tissue) {
     case 'vein': return 135;
     case 'artery': return 225;
     case 'bone': return 950;
-    default: return 45;
+    default: return 46;
   }
 }
 
@@ -279,53 +325,92 @@ function inferAnatomicalColor(shape, structure, tissue) {
 }
 
 /**
- * Authentic Hounsfield Unit (HU) -> Clinical Soft-Tissue/Contrast Window Grayscale LUT
+ * Authentic Hounsfield Unit (HU) -> Clinical CT Window/Level Grayscale LUT
+ * Applies true DICOM linear windowing: [L - W/2 .. L + W/2] -> [6 .. 252]
  */
-function huToCtRgb(hu) {
-  if (hu <= -900) return [6, 9, 13];
-  if (hu <= -550) {
-    const t = (hu + 900) / 350;
-    const v = Math.round(14 + t * 18);
-    return [v, v + 2, v + 4];
-  }
-  if (hu <= -30) {
-    const t = (hu + 550) / 520;
-    const v = Math.round(32 + t * 24);
-    return [v, v + 2, v + 5];
-  }
-  if (hu <= 25) {
-    const t = (hu + 30) / 55;
-    const v = Math.round(62 + t * 24);
-    return [v, v + 2, v + 5];
-  }
-  if (hu <= 95) {
-    const t = (hu - 25) / 70;
-    const v = Math.round(92 + t * 44);
-    return [v, v + 2, v + 5];
-  }
-  if (hu <= 340) {
-    const t = (hu - 95) / 245;
-    const v = Math.round(156 + t * 68);
-    return [v, v + 3, Math.min(255, v + 6)];
-  }
-  const t = Math.min(1, (hu - 340) / 660);
-  const v = Math.round(226 + t * 29);
-  return [v, Math.min(255, v + 1), Math.min(255, v + 2)];
+function huToCtWindowRgb(hu, windowId) {
+  const preset = CT_WINDOW_PRESETS.find((p) => p.id === windowId) || CT_WINDOW_PRESETS[0];
+  const low = preset.l - preset.w * 0.5;
+  const high = preset.l + preset.w * 0.5;
+  const norm = Math.max(0, Math.min(1, (hu - low) / Math.max(1, high - low)));
+  const v = Math.round(6 + norm * 246);
+  // Subtle clinical blue-steel radiological tint
+  return [v, Math.min(255, v + 2), Math.min(255, v + 5)];
 }
 
 /**
- * Authentic T2-Weighted MRI Contrast Mapping
- * (Bright CSF/Fluid/Fat, Dark Cortical Bone & Air, Flow-Void Vessels, Soft Tissue Contrast)
+ * Authentic MRI Signal Intensity LUT supporting T2, T1, and FLAIR sequences!
  */
-function tissueToMriT2Style(shape, tissue) {
-  if (shape?.mriColor) {
-    const base = parseColorToRgb(shape.mriColor);
-    return {
-      fill: base,
-      edge: shadeRgb(base, 26),
-      innerFill: shadeRgb(base, -18),
-    };
+function tissueToMriStyle(tissue, sequence) {
+  if (sequence === 'T1') {
+    switch (tissue) {
+      case 'fluid':
+        return { fill: [24, 32, 46], edge: [72, 86, 108], innerFill: [16, 22, 34] }; // Dark CSF/urine on T1!
+      case 'fat':
+        return { fill: [236, 240, 248], edge: [255, 255, 255], innerFill: [222, 228, 240] }; // Hyperintense bright fat!
+      case 'air':
+        return { fill: [7, 10, 15], edge: [32, 42, 56], innerFill: [5, 7, 11] };
+      case 'lung':
+        return { fill: [16, 22, 32], edge: [48, 60, 76], innerFill: [12, 16, 25] };
+      case 'bone':
+        return { fill: [20, 26, 36], edge: [64, 76, 94], innerFill: [216, 224, 236] }; // Fatty yellow marrow bright on T1!
+      case 'artery':
+        return { fill: [26, 34, 48], edge: [136, 150, 170], innerFill: [18, 24, 36] };
+      case 'vein':
+        return { fill: [42, 52, 68], edge: [114, 128, 148], innerFill: [30, 38, 52] };
+      case 'heart':
+        return { fill: [88, 98, 114], edge: [140, 152, 170], innerFill: [44, 54, 70] };
+      case 'brain':
+        return { fill: [154, 164, 180], edge: [192, 204, 220], innerFill: [176, 186, 200] }; // White matter brighter than gray!
+      case 'nerve':
+        return { fill: [148, 158, 174], edge: [198, 210, 226], innerFill: [134, 144, 160] };
+      case 'liver':
+        return { fill: [142, 152, 166], edge: [176, 186, 202], innerFill: [128, 138, 154] }; // Liver brighter than spleen on T1
+      case 'spleen':
+        return { fill: [96, 106, 122], edge: [132, 144, 162], innerFill: [84, 94, 110] };
+      case 'kidney':
+        return { fill: [108, 118, 136], edge: [152, 164, 182], innerFill: [82, 92, 110] };
+      case 'muscle':
+        return { fill: [92, 102, 118], edge: [128, 138, 154], innerFill: [78, 88, 104] };
+      default:
+        return { fill: [118, 128, 144], edge: [156, 166, 184], innerFill: [102, 112, 128] };
+    }
   }
+
+  if (sequence === 'FLAIR') {
+    switch (tissue) {
+      case 'fluid':
+        return { fill: [15, 21, 32], edge: [62, 76, 98], innerFill: [10, 14, 22] }; // Free CSF/fluid suppressed dark!
+      case 'fat':
+        return { fill: [176, 188, 204], edge: [204, 216, 232], innerFill: [162, 174, 190] };
+      case 'air':
+        return { fill: [6, 9, 14], edge: [30, 40, 54], innerFill: [4, 6, 10] };
+      case 'lung':
+        return { fill: [12, 17, 26], edge: [42, 54, 70], innerFill: [9, 13, 20] };
+      case 'bone':
+        return { fill: [18, 24, 34], edge: [58, 70, 88], innerFill: [134, 148, 168] };
+      case 'artery':
+        return { fill: [18, 26, 38], edge: [126, 142, 164], innerFill: [12, 18, 28] };
+      case 'vein':
+        return { fill: [30, 40, 56], edge: [104, 120, 142], innerFill: [22, 30, 44] };
+      case 'brain':
+        return { fill: [164, 176, 194], edge: [204, 216, 234], innerFill: [136, 148, 168] }; // Crisp brain cortex against dark CSF
+      case 'nerve':
+        return { fill: [152, 166, 186], edge: [196, 210, 230], innerFill: [132, 146, 166] };
+      case 'liver':
+        return { fill: [78, 90, 106], edge: [116, 128, 146], innerFill: [68, 78, 94] };
+      case 'spleen':
+        return { fill: [128, 140, 158], edge: [168, 182, 200], innerFill: [112, 124, 142] };
+      case 'kidney':
+        return { fill: [134, 148, 168], edge: [178, 192, 212], innerFill: [118, 132, 152] };
+      case 'muscle':
+        return { fill: [68, 80, 96], edge: [104, 118, 136], innerFill: [56, 66, 82] };
+      default:
+        return { fill: [116, 128, 146], edge: [158, 170, 190], innerFill: [100, 112, 130] };
+    }
+  }
+
+  // Default: T2-Weighted MRI
   switch (tissue) {
     case 'fluid':
       return { fill: [236, 245, 255], edge: [255, 255, 255], innerFill: [224, 238, 255] };
@@ -336,10 +421,8 @@ function tissueToMriT2Style(shape, tissue) {
     case 'lung':
       return { fill: [13, 18, 27], edge: [45, 56, 72], innerFill: [10, 14, 22] };
     case 'bone':
-      // Cortical bone is dark signal void on T2; fatty trabecular marrow is medium-bright!
       return { fill: [18, 24, 34], edge: [62, 74, 92], innerFill: [152, 166, 184] };
     case 'artery':
-      // Classic T2 fast-flow signal void with visible vessel wall
       return { fill: [20, 28, 42], edge: [132, 148, 170], innerFill: [14, 20, 32] };
     case 'vein':
       return { fill: [34, 45, 62], edge: [108, 124, 146], innerFill: [26, 35, 50] };
@@ -368,7 +451,6 @@ function tissueToMriT2Style(shape, tissue) {
 
 /* ==========================================================================
    COORDINATE NORMALIZER & DUAL-LIMB LAYOUT SOLVER
-   Handles [-1..1], [0..1], [-160..160], [0..320], [0..100] transparently!
    ========================================================================== */
 
 function expandMirroredShapes(rawShapes) {
@@ -395,10 +477,14 @@ function expandMirroredShapes(rawShapes) {
   return out;
 }
 
-function buildSliceGeometryTransform(slice, femaleBlend) {
-  const bc = slice?.bodyContour || { rx: 112, ry: 84 };
-  const rawShapes = expandMirroredShapes(Array.isArray(slice?.shapes) ? slice.shapes : []);
+function normalizeRotation(rot) {
+  if (rot == null || !Number.isFinite(Number(rot))) return 0;
+  const r = Number(rot);
+  return Math.abs(r) > Math.PI * 2 + 0.01 ? (r * Math.PI) / 180 : r;
+}
 
+function buildSliceGeometryTransform(slice, cachedShapes, femaleBlend) {
+  const bc = slice?.bodyContour || { rx: 112, ry: 84 };
   const baseRx = Number(bc.rx ?? 112);
   const baseRy = Number(bc.ry ?? 84);
   const femRx = Number(bc.femaleRx ?? baseRx);
@@ -408,32 +494,20 @@ function buildSliceGeometryTransform(slice, femaleBlend) {
   const isDual = Boolean(bc.dualLimb);
 
   let hasNegative = false;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
   let sumX = 0;
   let sumY = 0;
-  let count = 0;
+  const count = cachedShapes.length;
 
-  for (let i = 0; i < rawShapes.length; i++) {
-    const s = rawShapes[i];
-    const sx = Number(s.x ?? s.cx ?? 0);
-    const sy = Number(s.y ?? s.cy ?? 0);
-    if (sx < 0 || sy < 0) hasNegative = true;
-    if (sx < minX) minX = sx;
-    if (sx > maxX) maxX = sx;
-    if (sy < minY) minY = sy;
-    if (sy > maxY) maxY = sy;
-    sumX += sx;
-    sumY += sy;
-    count += 1;
+  for (let i = 0; i < count; i++) {
+    const s = cachedShapes[i];
+    if (s.baseX < 0 || s.baseY < 0) hasNegative = true;
+    sumX += s.baseX;
+    sumY += s.baseY;
   }
 
   const avgX = count > 0 ? sumX / count : 0;
   const avgY = count > 0 ? sumY / count : 0;
 
-  // Detect data origin & raw scale
   let originX = 0;
   let originY = 0;
   let baseScale = 1;
@@ -447,7 +521,6 @@ function buildSliceGeometryTransform(slice, femaleBlend) {
       baseScale = 2.6;
     }
   } else if (Math.max(dataRx, dataRy) <= 1.25) {
-    // Normalized coordinates: either [-1, 1] or [0, 1]
     if (!hasNegative && count > 0 && avgX > 0.25 && avgX < 0.75 && avgY > 0.25 && avgY < 0.75 && dataRx <= 0.52) {
       originX = 0.5;
       originY = 0.5;
@@ -458,23 +531,19 @@ function buildSliceGeometryTransform(slice, femaleBlend) {
       baseScale = 122;
     }
   } else if (!hasNegative && count > 0 && avgX > 105 && avgX < 215 && avgY > 105 && avgY < 215) {
-    // Canvas pixel space [0, 320]
     originX = 160;
     originY = 160;
     baseScale = 1;
   } else if (!hasNegative && count > 0 && avgX > 32 && avgX < 68 && avgY > 32 && avgY < 68 && Math.max(dataRx, dataRy) <= 52) {
-    // Percentage space [0, 100]
     originX = 50;
     originY = 50;
     baseScale = 2.6;
   } else {
-    // Centered pixel space [-160, 160]
     originX = 0;
     originY = 0;
     baseScale = 1;
   }
 
-  // Compute dual-limb center offset & per-limb radius in data space
   let effLimbRx = dataRx;
   let dataLimbOffset = 0;
   if (isDual) {
@@ -489,18 +558,16 @@ function buildSliceGeometryTransform(slice, femaleBlend) {
     if (explicitOffset != null && Number.isFinite(Number(explicitOffset))) {
       dataLimbOffset = Math.abs(Number(explicitOffset));
     } else if (dataRx > dataRy * 1.48) {
-      // Combined dual-limb width was provided as total half-width; split into two realistic limb ovals
       effLimbRx = dataRx * 0.45;
       dataLimbOffset = dataRx * 0.54;
     } else {
-      // Infer cleanly from right/left bilateral shapes when explicit offset omitted
       let posMin = Infinity;
       let posMax = -Infinity;
       let posCount = 0;
-      for (let i = 0; i < rawShapes.length; i++) {
-        const s = rawShapes[i];
-        const dx = Number(s.x ?? s.cx ?? 0) - originX;
-        const r = Number(s.rx ?? s.r ?? 0);
+      for (let i = 0; i < count; i++) {
+        const s = cachedShapes[i];
+        const dx = s.baseX - originX;
+        const r = s.baseRx;
         if (dx > 0.001) {
           if (dx - r < posMin) posMin = dx - r;
           if (dx + r > posMax) posMax = dx + r;
@@ -508,15 +575,13 @@ function buildSliceGeometryTransform(slice, femaleBlend) {
         }
       }
       if (posCount > 0 && Number.isFinite(posMin) && Number.isFinite(posMax)) {
-        const mid = (posMin + posMax) * 0.5;
-        dataLimbOffset = Math.max(effLimbRx * 1.08, mid);
+        dataLimbOffset = Math.max(effLimbRx * 1.08, (posMin + posMax) * 0.5);
       } else {
         dataLimbOffset = effLimbRx * 1.18;
       }
     }
   }
 
-  // Gentle auto-fit so outer contour never clips the radiological A/P/R/L markers
   const extentX = (isDual ? dataLimbOffset + effLimbRx : effLimbRx) * baseScale;
   const extentY = dataRy * baseScale;
   const maxExtent = Math.max(extentX, extentY, 1);
@@ -531,17 +596,10 @@ function buildSliceGeometryTransform(slice, femaleBlend) {
     rx: effLimbRx * scale,
     ry: dataRy * scale,
     limbOffset: dataLimbOffset * scale,
-    rawShapes,
-    toCanvasX: (x) => HALF + (Number(x) - originX) * scale,
-    toCanvasY: (y) => HALF + (Number(y) - originY) * scale,
-    toCanvasR: (r) => Math.max(1.2, Math.abs(Number(r)) * scale),
+    toCanvasX: (x) => HALF + (x - originX) * scale,
+    toCanvasY: (y) => HALF + (y - originY) * scale,
+    toCanvasR: (r) => Math.max(1.2, Math.abs(r) * scale),
   };
-}
-
-function normalizeRotation(rot) {
-  if (rot == null || !Number.isFinite(Number(rot))) return 0;
-  const r = Number(rot);
-  return Math.abs(r) > Math.PI * 2 + 0.01 ? (r * Math.PI) / 180 : r;
 }
 
 function createNoiseCanvas() {
@@ -551,7 +609,6 @@ function createNoiseCanvas() {
   const octx = off.getContext('2d');
   const img = octx.createImageData(CW, CH);
   const data = img.data;
-  // Deterministic LCG for crisp zero-flicker radiological film grain
   let seed = 133791;
   for (let i = 0; i < data.length; i += 4) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -573,6 +630,9 @@ export default function AxialSliceViewer({
   sliceHeightPct = 68,
   onChangeSliceHeightPct,
   gender = 'male',
+  pregnant = false,
+  pathologyId = 'normal',
+  quizMode = false,
   hr = 76,
   rr = 15,
   selectedStructureId = null,
@@ -581,20 +641,59 @@ export default function AxialSliceViewer({
   onHoverStructure,
 }) {
   const [imagingMode, setImagingMode] = useState('anatomical'); // 'anatomical' | 'ct' | 'mri'
+  const [ctWindow, setCtWindow] = useState('soft_tissue'); // 'soft_tissue' | 'lung' | 'bone' | 'brain'
+  const [mriSequence, setMriSequence] = useState('T2'); // 'T2' | 'T1' | 'FLAIR'
+  const [activeStack, setActiveStack] = useState('torso'); // 'torso' | 'limb'
   const [tooltip, setTooltip] = useState(null);
 
   const canvasRef = useRef(null);
   const noiseCanvasRef = useRef(null);
   const renderedShapesRef = useRef([]);
   const femaleBlendRef = useRef(gender === 'female' ? 1 : 0);
+  const lastHoverTsRef = useRef(0);
 
-  // Normalize slice list & sort head-to-toe for intuitive chip order
-  const slices = useMemo(() => {
+  // Normalize all slices sorted head-to-toe
+  const allSlices = useMemo(() => {
     const raw = Array.isArray(AXIAL_SLICE_LEVELS)
       ? AXIAL_SLICE_LEVELS
       : Object.values(AXIAL_SLICE_LEVELS || {});
     return [...raw].sort((a, b) => getSliceHeightPct(b) - getSliceHeightPct(a));
   }, []);
+
+  // Separate Torso vs Limb stacks cleanly so slices NEVER interleave jarringly!
+  const slicesByStack = useMemo(() => {
+    const torso = [];
+    const limb = [];
+    allSlices.forEach((s) => {
+      if (getSliceStack(s) === 'limb') limb.push(s);
+      else torso.push(s);
+    });
+    return { torso, limb };
+  }, [allSlices]);
+
+  const stackSlices = slicesByStack[activeStack]?.length ? slicesByStack[activeStack] : allSlices;
+
+  // Auto-switch stack when active pathology lives on the opposite stack (e.g., femur_fracture -> limb)
+  useEffect(() => {
+    if (!pathologyId || pathologyId === 'normal') return;
+    const pObj = PATHOLOGY_OVERLAYS?.find((p) => p.id === pathologyId);
+    if (!pObj?.sliceId) return;
+    const targetSlice = allSlices.find((s) => s.id === pObj.sliceId);
+    if (!targetSlice) return;
+    const reqStack = getSliceStack(targetSlice);
+    if (reqStack !== activeStack) {
+      setActiveStack(reqStack);
+    }
+  }, [pathologyId, allSlices]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const minStackPct = useMemo(
+    () => (stackSlices.length ? Math.min(...stackSlices.map(getSliceHeightPct)) : 15),
+    [stackSlices]
+  );
+  const maxStackPct = useMemo(
+    () => (stackSlices.length ? Math.max(...stackSlices.map(getSliceHeightPct)) : 95),
+    [stackSlices]
+  );
 
   const clampedHeightPct = useMemo(() => {
     const n = Number(sliceHeightPct);
@@ -602,69 +701,143 @@ export default function AxialSliceViewer({
     return Math.max(15, Math.min(95, Math.round(n)));
   }, [sliceHeightPct]);
 
-  // Nearest slice matching
+  // Nearest slice strictly within the active stack (torso OR limb)
   const activeSlice = useMemo(() => {
-    if (!slices.length) return null;
-    let best = slices[0];
+    if (!stackSlices.length) return null;
+    let best = stackSlices[0];
     let bestDist = Math.abs(getSliceHeightPct(best) - clampedHeightPct);
-    for (let i = 1; i < slices.length; i++) {
-      const d = Math.abs(getSliceHeightPct(slices[i]) - clampedHeightPct);
+    for (let i = 1; i < stackSlices.length; i++) {
+      const d = Math.abs(getSliceHeightPct(stackSlices[i]) - clampedHeightPct);
       if (d < bestDist) {
-        best = slices[i];
+        best = stackSlices[i];
         bestDist = d;
       }
     }
     return best;
-  }, [slices, clampedHeightPct]);
+  }, [stackSlices, clampedHeightPct]);
 
-  // Unique structures visible in current slice for quick-identify pills
-  const sliceStructurePills = useMemo(() => {
+  // Switch stack handler: snaps sliceHeightPct to closest slice inside target stack
+  const handleSwitchStack = (nextStack) => {
+    if (nextStack === activeStack) return;
+    setActiveStack(nextStack);
+    const list = slicesByStack[nextStack];
+    if (list && list.length && onChangeSliceHeightPct) {
+      let best = list[0];
+      let bestDist = Math.abs(getSliceHeightPct(best) - clampedHeightPct);
+      for (let i = 1; i < list.length; i++) {
+        const d = Math.abs(getSliceHeightPct(list[i]) - clampedHeightPct);
+        if (d < bestDist) {
+          best = list[i];
+          bestDist = d;
+        }
+      }
+      onChangeSliceHeightPct(getSliceHeightPct(best));
+    }
+  };
+
+  // PERFORMANCE UPGRADE: Cache prepared shape classification, regexes, HU, colors & labels with useMemo!
+  // Eliminates 60Hz regex recomputation inside renderFrame!
+  const cachedSliceShapes = useMemo(() => {
     if (!activeSlice || !Array.isArray(activeSlice.shapes)) return [];
-    const seen = new Set();
-    const list = [];
-    for (let i = 0; i < activeSlice.shapes.length; i++) {
-      const sh = activeSlice.shapes[i];
-      if (!sh) continue;
-      const sid = sh.structureId || sh.id;
-      if (!sid || seen.has(sid)) continue;
-      seen.add(sid);
-      const st = ATLAS_STRUCTURES_MAP?.[sid] || null;
+    const genderFiltered = activeSlice.shapes.filter((sh) => {
+      if (!sh) return false;
+      if (sh.genderSpecific && sh.genderSpecific !== 'both' && sh.genderSpecific !== gender) {
+        return false;
+      }
+      return true;
+    });
+    const expanded = expandMirroredShapes(genderFiltered);
+    return expanded.map((sh, idx) => {
+      const sid = sh.structureId || sh.id || `shape_${idx}`;
+      const st = getStructureInfo(sid);
       const tissue = classifyTissue(sh, st);
-      const labelHe = sh.labelHe || sh.nameHe || sh.label || st?.nameHe || st?.titleHe || sid;
+      const type = String(sh.type || sh.kind || (sh.r != null && sh.rx == null ? 'circle' : 'ellipse')).toLowerCase();
+      const parsedHu = parseHuNumber(sh, st);
+      const hu = parsedHu !== null ? parsedHu : inferDefaultHu(tissue);
       const huLabel = getHuLabel(sh, st, tissue);
-      const color = inferAnatomicalColor(sh, st, tissue);
-      list.push({
+      const labelHe = sh.labelHe || sh.nameHe || sh.label || st?.nameHe || st?.titleHe || sid;
+      const explicitThick = sh.thickness ?? sh.ringWidth ?? sh.strokeWidth ?? sh.lineWidth;
+
+      return {
+        idx,
         structureId: sid,
         labelHe,
         nameEn: st?.nameEn || st?.latin || '',
+        hu,
         huLabel,
-        color,
         tissue,
+        type,
+        baseX: Number(sh.x ?? sh.cx ?? 0),
+        baseY: Number(sh.y ?? sh.cy ?? 0),
+        baseRx: Number(sh.rx ?? sh.r ?? 10),
+        baseRy: Number(sh.ry ?? sh.r ?? 10),
+        innerRxRaw: sh.innerRx ?? sh.innerR ?? null,
+        innerRyRaw: sh.innerRy ?? sh.innerR ?? null,
+        explicitThick: explicitThick != null && Number.isFinite(Number(explicitThick)) ? Number(explicitThick) : null,
+        femaleShiftX: Number(sh.femaleShiftX) || 0,
+        femaleShiftY: Number(sh.femaleShiftY) || 0,
+        femaleScaleX: Number(sh.femaleScaleX) || 1,
+        femaleScaleY: Number(sh.femaleScaleY) || 1,
+        rot: normalizeRotation(sh.rot ?? sh.rotation ?? 0),
         pulseType: sh.pulseType || null,
+        anatColor: inferAnatomicalColor(sh, st, tissue),
+        opacity: sh.opacity,
+      };
+    });
+  }, [activeSlice, gender]);
+
+  // Unique structures visible in current slice for quick-identify pills
+  const sliceStructurePills = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (let i = 0; i < cachedSliceShapes.length; i++) {
+      const sh = cachedSliceShapes[i];
+      if (!sh.structureId || seen.has(sh.structureId)) continue;
+      seen.add(sh.structureId);
+      list.push({
+        structureId: sh.structureId,
+        labelHe: sh.labelHe,
+        nameEn: sh.nameEn,
+        huLabel: sh.huLabel,
+        color: sh.anatColor,
+        tissue: sh.tissue,
+        pulseType: sh.pulseType,
       });
     }
     return list;
-  }, [activeSlice]);
+  }, [cachedSliceShapes]);
 
-  // Keep latest reactive values in ref for continuous 60 FPS loop
+  // Latest reactive state for zero-recreation 60 FPS canvas loop
   const stateRef = useRef({
     activeSlice,
+    cachedSliceShapes,
     clampedHeightPct,
     gender,
+    pregnant,
+    pathologyId,
+    quizMode,
     hr,
     rr,
     imagingMode,
+    ctWindow,
+    mriSequence,
     selectedStructureId,
     hoveredStructureId,
   });
 
   stateRef.current = {
     activeSlice,
+    cachedSliceShapes,
     clampedHeightPct,
     gender,
+    pregnant,
+    pathologyId,
+    quizMode,
     hr,
     rr,
     imagingMode,
+    ctWindow,
+    mriSequence,
     selectedStructureId,
     hoveredStructureId,
   };
@@ -690,7 +863,7 @@ export default function AxialSliceViewer({
     let respPhase = 0;
     let clock = 0;
 
-    function drawBodyContourEllipse(cx, cy, rx, ry, mode, femBlend, isDual) {
+    function drawBodyContourEllipse(cx, cy, rx, ry, mode, windowId, mriSeq, femBlend, isDual) {
       const fatFrac = 0.082 + femBlend * 0.026;
       const skinThick = Math.max(2.2, Math.min(3.8, Math.min(rx, ry) * 0.045));
       const fatRx = Math.max(4, rx - skinThick);
@@ -704,13 +877,14 @@ export default function AxialSliceViewer({
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       if (mode === 'ct') {
-        ctx.fillStyle = '#4e5764';
+        const skinRgb = huToCtWindowRgb(20, windowId);
+        ctx.fillStyle = rgbStr(skinRgb);
         ctx.fill();
         ctx.strokeStyle = 'rgba(180, 194, 212, 0.36)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
       } else if (mode === 'mri') {
-        ctx.fillStyle = '#556275';
+        ctx.fillStyle = mriSeq === 'T1' ? '#6e7c91' : '#556275';
         ctx.fill();
         ctx.strokeStyle = 'rgba(205, 220, 240, 0.28)';
         ctx.lineWidth = 1.1;
@@ -734,21 +908,21 @@ export default function AxialSliceViewer({
         ctx.stroke();
       }
 
-      // 2. Subcutaneous Adipose Rim (שומן תת-עורי)
+      // 2. Subcutaneous Adipose Rim (-100 HU on CT; Bright on T1/T2, Moderate on FLAIR)
       ctx.beginPath();
       ctx.ellipse(cx, cy, fatRx, fatRy, 0, 0, Math.PI * 2);
       if (mode === 'ct') {
-        // Fat is -100 HU -> distinctly dark radiological gray on CT!
+        const fatRgb = huToCtWindowRgb(-100, windowId);
         const ctFat = ctx.createRadialGradient(cx, cy, muscRx * 0.7, cx, cy, Math.max(fatRx, fatRy));
-        ctFat.addColorStop(0, '#2a313b');
-        ctFat.addColorStop(1, '#1f252e');
+        ctFat.addColorStop(0, rgbStr(shadeRgb(fatRgb, 6)));
+        ctFat.addColorStop(1, rgbStr(shadeRgb(fatRgb, -8)));
         ctx.fillStyle = ctFat;
         ctx.fill();
       } else if (mode === 'mri') {
-        // Fat is hyperintense bright on T2-weighted MRI!
+        const fatStyle = tissueToMriStyle('fat', mriSeq);
         const mriFat = ctx.createRadialGradient(cx, cy, muscRx * 0.7, cx, cy, Math.max(fatRx, fatRy));
-        mriFat.addColorStop(0, '#cfd9e6');
-        mriFat.addColorStop(1, '#aebcd0');
+        mriFat.addColorStop(0, rgbStr(fatStyle.fill));
+        mriFat.addColorStop(1, rgbStr(fatStyle.innerFill));
         ctx.fillStyle = mriFat;
         ctx.fill();
       } else {
@@ -765,7 +939,6 @@ export default function AxialSliceViewer({
         fatGrad.addColorStop(1, '#b5842e');
         ctx.fillStyle = fatGrad;
         ctx.fill();
-        // Delicate subcutaneous lobule ring
         ctx.strokeStyle = 'rgba(255, 236, 179, 0.22)';
         ctx.lineWidth = 0.8;
         ctx.setLineDash([3, 3]);
@@ -773,26 +946,26 @@ export default function AxialSliceViewer({
         ctx.setLineDash([]);
       }
 
-      // 3. Deep Fascia + Skeletal Muscle Bed (שרירים עמוקים ופאשיה)
+      // 3. Deep Fascia + Skeletal Muscle Bed (+50 HU on CT)
       ctx.beginPath();
       ctx.ellipse(cx, cy, muscRx, muscRy, 0, 0, Math.PI * 2);
       if (mode === 'ct') {
-        // Muscle ~ +45 to +55 HU -> soft-tissue medium gray
+        const muscRgb = huToCtWindowRgb(48, windowId);
         const ctMusc = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(muscRx, muscRy));
-        ctMusc.addColorStop(0, '#5a6370');
-        ctMusc.addColorStop(0.75, '#6d7785');
-        ctMusc.addColorStop(1, '#555f6c');
+        ctMusc.addColorStop(0, rgbStr(shadeRgb(muscRgb, -8)));
+        ctMusc.addColorStop(0.75, rgbStr(shadeRgb(muscRgb, 6)));
+        ctMusc.addColorStop(1, rgbStr(shadeRgb(muscRgb, -10)));
         ctx.fillStyle = ctMusc;
         ctx.fill();
         ctx.strokeStyle = 'rgba(180, 192, 208, 0.24)';
         ctx.lineWidth = 0.9;
         ctx.stroke();
       } else if (mode === 'mri') {
-        // Muscle is dark-intermediate on T2-W MRI
+        const mStyle = tissueToMriStyle('muscle', mriSeq);
         const mriMusc = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(muscRx, muscRy));
-        mriMusc.addColorStop(0, '#364152');
-        mriMusc.addColorStop(0.72, '#434f62');
-        mriMusc.addColorStop(1, '#2c3645');
+        mriMusc.addColorStop(0, rgbStr(mStyle.innerFill));
+        mriMusc.addColorStop(0.72, rgbStr(mStyle.fill));
+        mriMusc.addColorStop(1, rgbStr(shadeRgb(mStyle.innerFill, -12)));
         ctx.fillStyle = mriMusc;
         ctx.fill();
         ctx.strokeStyle = 'rgba(20, 26, 36, 0.65)';
@@ -812,33 +985,29 @@ export default function AxialSliceViewer({
         muscGrad.addColorStop(1, '#4c1620');
         ctx.fillStyle = muscGrad;
         ctx.fill();
-        // Crisp glistening deep fascia envelope
         ctx.strokeStyle = 'rgba(241, 224, 212, 0.34)';
         ctx.lineWidth = 1.05;
         ctx.stroke();
       }
 
-      // 4. Subtle Intermuscular Fascial Septa & Myofibril Texture inside Muscle Bed
+      // 4. Intermuscular Fascial Septa
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(cx, cy, muscRx, muscRy, 0, 0, Math.PI * 2);
       ctx.clip();
 
-      const septaColor =
+      ctx.strokeStyle =
         mode === 'ct'
           ? 'rgba(30, 36, 44, 0.28)'
           : mode === 'mri'
             ? 'rgba(195, 208, 226, 0.14)'
             : 'rgba(235, 198, 178, 0.12)';
-      ctx.strokeStyle = septaColor;
       ctx.lineWidth = 0.85;
 
-      // Concentric fascial lamina
       ctx.beginPath();
       ctx.ellipse(cx, cy, muscRx * 0.84, muscRy * 0.84, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Intermuscular septa lines (bilateral compartment lines for limbs, sagittal/coronal raphes for torso)
       const septaAngles = isDual
         ? [0.35, 1.35, 2.55, 3.65, 4.95]
         : [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5, 0.6, 2.54, 3.74, 5.68];
@@ -849,12 +1018,11 @@ export default function AxialSliceViewer({
         ctx.lineTo(cx + Math.cos(a) * muscRx * 0.99, cy + Math.sin(a) * muscRy * 0.99);
         ctx.stroke();
       }
-
       ctx.restore();
       ctx.restore();
     }
 
-    function drawSingleShape(item, mode, arterialWave, breathWave, isSelected, isHovered, pulseGlow) {
+    function drawSingleShape(item, mode, windowId, mriSeq, arterialWave, breathWave, isSelected, isHovered, pulseGlow) {
       const {
         structureId,
         type,
@@ -868,10 +1036,6 @@ export default function AxialSliceViewer({
         tissue,
         hu,
         anatColor,
-        ctGray,
-        mriGray,
-        ctColor,
-        mriColor,
         pulseType,
         hasInnerNestedShape,
         opacity,
@@ -882,37 +1046,23 @@ export default function AxialSliceViewer({
       if (rot) ctx.rotate(rot);
       if (opacity != null && opacity < 1) ctx.globalAlpha = opacity;
 
-      // Determine mode-specific fill & edge colors
       let baseRgb;
       let edgeRgb;
       let innerMarrowRgb = null;
 
       if (mode === 'ct') {
-        if (typeof ctGray === 'number' && Number.isFinite(ctGray)) {
-          const gVal = Math.max(4, Math.min(255, Math.round(ctGray)));
-          baseRgb = [gVal, Math.min(255, gVal + 1), Math.min(255, gVal + 3)];
-        } else {
-          baseRgb = ctColor ? parseColorToRgb(ctColor) : huToCtRgb(hu);
-        }
-        // Enhance contrast pulse for contrast-filled heart/arteries during systole
+        baseRgb = huToCtWindowRgb(hu, windowId);
         if (pulseType === 'artery' || pulseType === 'heart') {
-          baseRgb = shadeRgb(baseRgb, Math.round(arterialWave * 16));
+          baseRgb = shadeRgb(baseRgb, Math.round(arterialWave * 14));
         }
-        edgeRgb = tissue === 'bone' ? [255, 255, 255] : shadeRgb(baseRgb, tissue === 'air' || tissue === 'lung' ? 28 : 22);
-        if (tissue === 'bone') innerMarrowRgb = [138, 148, 160]; // Trabecular marrow ~ +180 HU
-        if (tissue === 'air') innerMarrowRgb = [5, 7, 10];
+        edgeRgb = tissue === 'bone' ? [255, 255, 255] : shadeRgb(baseRgb, tissue === 'air' || tissue === 'lung' ? 28 : 20);
+        if (tissue === 'bone') innerMarrowRgb = huToCtWindowRgb(180, windowId);
+        if (tissue === 'air') innerMarrowRgb = huToCtWindowRgb(-1000, windowId);
       } else if (mode === 'mri') {
-        if (typeof mriGray === 'number' && Number.isFinite(mriGray)) {
-          const mVal = Math.max(6, Math.min(255, Math.round(mriGray)));
-          baseRgb = [mVal, Math.min(255, mVal + 2), Math.min(255, mVal + 6)];
-          edgeRgb = shadeRgb(baseRgb, mVal < 60 ? 34 : 20);
-          innerMarrowRgb = tissue === 'bone' ? [152, 166, 184] : shadeRgb(baseRgb, -14);
-        } else {
-          const t2 = tissueToMriT2Style({ mriColor }, tissue);
-          baseRgb = t2.fill;
-          edgeRgb = t2.edge;
-          innerMarrowRgb = t2.innerFill;
-        }
+        const mStyle = tissueToMriStyle(tissue, mriSeq);
+        baseRgb = mStyle.fill;
+        edgeRgb = mStyle.edge;
+        innerMarrowRgb = mStyle.innerFill;
       } else {
         baseRgb = parseColorToRgb(anatColor);
         if (pulseType === 'artery') {
@@ -928,25 +1078,23 @@ export default function AxialSliceViewer({
               : tissue === 'bone'
                 ? [255, 250, 236]
                 : shadeRgb(baseRgb, 34);
-        if (tissue === 'bone') innerMarrowRgb = [166, 98, 86]; // Red bone marrow
+        if (tissue === 'bone') innerMarrowRgb = [166, 98, 86];
         if (tissue === 'air') innerMarrowRgb = [14, 22, 36];
       }
 
       const maxR = Math.max(rx, ry, 2);
 
       if (type === 'ring') {
-        // Fill interior only if NO other nested structure sits inside this ring (e.g., femur shaft marrow or trachea lumen)
         if (!hasInnerNestedShape && innerMarrowRgb && innerRx > 1.5 && innerRy > 1.5) {
           ctx.beginPath();
           ctx.ellipse(0, 0, innerRx + 0.5, innerRy + 0.5, 0, 0, Math.PI * 2);
           const innerGrad = ctx.createRadialGradient(-innerRx * 0.2, -innerRy * 0.2, 0.5, 0, 0, Math.max(innerRx, innerRy));
-          innerGrad.addColorStop(0, rgbStr(shadeRgb(innerMarrowRgb, 16)));
-          innerGrad.addColorStop(1, rgbStr(shadeRgb(innerMarrowRgb, -18)));
+          innerGrad.addColorStop(0, rgbStr(shadeRgb(innerMarrowRgb, 14)));
+          innerGrad.addColorStop(1, rgbStr(shadeRgb(innerMarrowRgb, -16)));
           ctx.fillStyle = innerGrad;
           ctx.fill();
         }
 
-        // Draw annular cortical/cartilage ring using evenodd rule so nested brain/cord stays 100% crisp!
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         if (innerRx > 0.8 && innerRy > 0.8) {
@@ -955,9 +1103,9 @@ export default function AxialSliceViewer({
         }
 
         const ringGrad = ctx.createRadialGradient(-rx * 0.22, -ry * 0.22, innerRx * 0.5, 0, 0, maxR * 1.05);
-        ringGrad.addColorStop(0, rgbStr(shadeRgb(baseRgb, mode === 'anatomical' ? 24 : 14)));
+        ringGrad.addColorStop(0, rgbStr(shadeRgb(baseRgb, mode === 'anatomical' ? 24 : 12)));
         ringGrad.addColorStop(0.65, rgbStr(baseRgb));
-        ringGrad.addColorStop(1, rgbStr(shadeRgb(baseRgb, mode === 'anatomical' ? -24 : -14)));
+        ringGrad.addColorStop(1, rgbStr(shadeRgb(baseRgb, mode === 'anatomical' ? -24 : -12)));
         ctx.fillStyle = ringGrad;
         ctx.fill('evenodd');
 
@@ -967,54 +1115,45 @@ export default function AxialSliceViewer({
         ctx.lineWidth = mode === 'ct' && tissue === 'bone' ? 1.25 : 0.95;
         ctx.stroke();
       } else {
-        // Solid 'ellipse' or 'circle' with sculpted 3D bevel gradient
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
 
-        const grad = ctx.createRadialGradient(
-          -rx * 0.28,
-          -ry * 0.28,
-          maxR * 0.08,
-          0,
-          0,
-          maxR * 1.06
-        );
+        const grad = ctx.createRadialGradient(-rx * 0.28, -ry * 0.28, maxR * 0.08, 0, 0, maxR * 1.06);
         if (mode === 'anatomical') {
           grad.addColorStop(0, rgbStr(shadeRgb(baseRgb, 36)));
           grad.addColorStop(0.55, rgbStr(baseRgb));
           grad.addColorStop(1, rgbStr(shadeRgb(baseRgb, -34)));
         } else if (mode === 'ct') {
-          grad.addColorStop(0, rgbStr(shadeRgb(baseRgb, 14)));
+          grad.addColorStop(0, rgbStr(shadeRgb(baseRgb, 12)));
           grad.addColorStop(0.7, rgbStr(baseRgb));
-          grad.addColorStop(1, rgbStr(shadeRgb(baseRgb, -16)));
+          grad.addColorStop(1, rgbStr(shadeRgb(baseRgb, -14)));
         } else {
-          grad.addColorStop(0, rgbStr(shadeRgb(baseRgb, 18)));
+          grad.addColorStop(0, rgbStr(shadeRgb(baseRgb, 16)));
           grad.addColorStop(0.65, rgbStr(baseRgb));
-          grad.addColorStop(1, rgbStr(shadeRgb(baseRgb, -18)));
+          grad.addColorStop(1, rgbStr(shadeRgb(baseRgb, -16)));
         }
 
         ctx.fillStyle = grad;
         ctx.fill();
 
-        // Histological & Radiological interior micro-detail clipped to shape
         ctx.save();
         ctx.clip();
 
         if (structureId === 'trachea' || tissue === 'air') {
-          // Dark patent airway lumen inside tracheal cartilage ring
           ctx.fillStyle = mode === 'anatomical' ? 'rgba(9, 16, 29, 0.88)' : 'rgba(4, 6, 10, 0.92)';
           ctx.beginPath();
           ctx.ellipse(0, 0, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (tissue === 'lung' || pulseType === 'lung') {
-          // Delicate pulmonary bronchial / vascular tree markings
           ctx.strokeStyle =
             mode === 'ct'
-              ? 'rgba(130, 148, 168, 0.24)'
+              ? windowId === 'lung'
+                ? 'rgba(215, 228, 244, 0.44)'
+                : 'rgba(130, 148, 168, 0.24)'
               : mode === 'mri'
                 ? 'rgba(100, 118, 142, 0.16)'
                 : 'rgba(225, 168, 178, 0.26)';
-          ctx.lineWidth = 0.9;
+          ctx.lineWidth = windowId === 'lung' && mode === 'ct' ? 1.15 : 0.9;
           const bScale = 1 + (breathWave - 0.5) * 0.06;
           for (let b = -1; b <= 1; b++) {
             ctx.beginPath();
@@ -1027,7 +1166,6 @@ export default function AxialSliceViewer({
             ctx.stroke();
           }
         } else if (pulseType === 'heart' || tissue === 'heart') {
-          // Ventricular myocardial chamber cavity hint (LV + RV) synced with systole
           const lumenShrink = 1 - arterialWave * 0.22;
           ctx.fillStyle =
             mode === 'ct'
@@ -1041,7 +1179,6 @@ export default function AxialSliceViewer({
           ctx.beginPath();
           ctx.ellipse(-rx * 0.24, -ry * 0.12, rx * 0.26 * lumenShrink, ry * 0.22 * lumenShrink, 0.25, 0, Math.PI * 2);
           ctx.fill();
-          // Interventricular septum sheen
           ctx.strokeStyle = mode === 'anatomical' ? 'rgba(255, 185, 195, 0.28)' : 'rgba(160, 175, 194, 0.28)';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -1049,7 +1186,6 @@ export default function AxialSliceViewer({
           ctx.quadraticCurveTo(rx * 0.02, 0, -rx * 0.08, ry * 0.48);
           ctx.stroke();
         } else if (tissue === 'artery' || pulseType === 'artery') {
-          // Arterial tunica intima specular highlight
           ctx.fillStyle =
             mode === 'ct'
               ? `rgba(255, 255, 255, ${0.32 + arterialWave * 0.25})`
@@ -1060,12 +1196,15 @@ export default function AxialSliceViewer({
           ctx.ellipse(-rx * 0.24, -ry * 0.24, Math.max(1, rx * 0.34), Math.max(1, ry * 0.34), 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (tissue === 'brain') {
-          // Subtle cortical sulci folds
           ctx.strokeStyle =
             mode === 'mri'
-              ? 'rgba(232, 244, 255, 0.38)'
+              ? mriSeq === 'T2'
+                ? 'rgba(232, 244, 255, 0.45)'
+                : 'rgba(42, 54, 72, 0.42)'
               : mode === 'ct'
-                ? 'rgba(54, 62, 74, 0.38)'
+                ? windowId === 'brain'
+                  ? 'rgba(24, 30, 40, 0.52)'
+                  : 'rgba(54, 62, 74, 0.38)'
                 : 'rgba(122, 78, 72, 0.26)';
           ctx.lineWidth = 1;
           for (let g = -2; g <= 2; g++) {
@@ -1074,18 +1213,16 @@ export default function AxialSliceViewer({
             ctx.stroke();
           }
         } else if (tissue === 'bone' && rx > 5 && ry > 5) {
-          // Trabecular marrow core inside solid bone ellipse
           ctx.fillStyle =
             mode === 'ct'
-              ? 'rgba(138, 148, 162, 0.72)'
+              ? rgbStr(huToCtWindowRgb(180, windowId), 0.78)
               : mode === 'mri'
-                ? 'rgba(164, 178, 198, 0.85)'
+                ? rgbStr(innerMarrowRgb || [164, 178, 198], 0.88)
                 : 'rgba(176, 108, 92, 0.58)';
           ctx.beginPath();
           ctx.ellipse(0, 0, rx * 0.55, ry * 0.55, 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (tissue === 'nerve' && rx >= 2.5) {
-          // Nerve fascicle micro-dots
           ctx.fillStyle = mode === 'anatomical' ? 'rgba(254, 249, 195, 0.55)' : 'rgba(220, 232, 248, 0.35)';
           ctx.beginPath();
           ctx.arc(-rx * 0.25, -ry * 0.15, Math.max(0.8, rx * 0.2), 0, Math.PI * 2);
@@ -1095,14 +1232,12 @@ export default function AxialSliceViewer({
 
         ctx.restore();
 
-        // Crisp organ capsule / vessel wall border
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.strokeStyle = rgbStr(edgeRgb, tissue === 'artery' ? 0.82 : 0.48);
         ctx.lineWidth = tissue === 'artery' ? 1.35 : 0.9;
         ctx.stroke();
 
-        // Systolic arterial pulse ring effect
         if (pulseType === 'artery' && arterialWave > 0.22) {
           ctx.beginPath();
           ctx.ellipse(0, 0, rx + 2.2 + arterialWave * 2.8, ry + 2.2 + arterialWave * 2.8, 0, 0, Math.PI * 2);
@@ -1115,7 +1250,7 @@ export default function AxialSliceViewer({
         }
       }
 
-      // Selection / Hover Glowing Cyan Highlight!
+      // Selection / Hover Glowing Cyan Highlight
       if (isSelected || isHovered) {
         ctx.save();
         ctx.shadowColor = '#22d3ee';
@@ -1144,6 +1279,215 @@ export default function AxialSliceViewer({
       ctx.restore();
     }
 
+    /**
+     * Render clinical pathology visual overlays directly onto matching axial CT/MRI/Anatomical slices!
+     * Radiological Convention: Patient RIGHT = Canvas LEFT (x < HALF); Patient LEFT = Canvas RIGHT (x > HALF).
+     */
+    function drawPathologySliceOverlay(slice, geom, mode, mriSeq, pId, isPreg, pulseGlow) {
+      const sid = slice?.id;
+      if (!sid) return;
+
+      ctx.save();
+
+      // 1. Epidural Hematoma on head_brain: biconvex lenticular mass on right temporal + midline shift!
+      if (pId === 'epidural_hematoma' && sid === 'head_brain') {
+        const hx = geom.toCanvasX(106); // Patient RIGHT temporal inner table
+        const hy = geom.toCanvasY(156);
+        const hrx = geom.toCanvasR(16);
+        const hry = geom.toCanvasR(34);
+
+        ctx.beginPath();
+        ctx.ellipse(hx, hy, hrx, hry, -0.1, 0, Math.PI * 2);
+        if (mode === 'ct') {
+          // Acute epidural blood is hyperdense (+65 HU bright white-gray lens!)
+          ctx.fillStyle = `rgba(235, 242, 250, ${0.86 + pulseGlow * 0.1})`;
+        } else if (mode === 'mri') {
+          ctx.fillStyle = mriSeq === 'FLAIR' ? 'rgba(248, 252, 255, 0.92)' : 'rgba(220, 232, 248, 0.84)';
+        } else {
+          ctx.fillStyle = `rgba(220, 38, 38, ${0.8 + pulseGlow * 0.15})`;
+        }
+        ctx.fill();
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Midline shift dashed arrow pushing cerebral falx toward patient LEFT (screen right)
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        ctx.moveTo(HALF, hy - 44);
+        ctx.quadraticCurveTo(HALF + 14, hy, HALF, hy + 44);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 2. Tension Pneumothorax on mid_thorax_t6 or upper_thorax_t3
+      if (pId === 'tension_pneumothorax' && (sid === 'mid_thorax_t6' || sid === 'upper_thorax_t3')) {
+        // Jet-black pressurized pleural air space on patient RIGHT (screen LEFT: x ≈ 108)
+        const ax = geom.toCanvasX(104);
+        const ay = geom.toCanvasY(162);
+        const arx = geom.toCanvasR(38);
+        const ary = geom.toCanvasR(46);
+
+        ctx.beginPath();
+        ctx.ellipse(ax, ay, arx, ary, 0, 0, Math.PI * 2);
+        ctx.fillStyle = mode === 'anatomical' ? 'rgba(8, 22, 44, 0.88)' : 'rgba(3, 5, 9, 0.94)';
+        ctx.fill();
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.65 + pulseGlow * 0.35})`;
+        ctx.lineWidth = 1.9;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Collapsed right lung remnant squashed medially
+        ctx.beginPath();
+        ctx.ellipse(geom.toCanvasX(132), ay, geom.toCanvasR(12), geom.toCanvasR(19), 0, 0, Math.PI * 2);
+        ctx.fillStyle = mode === 'anatomical' ? 'rgba(153, 27, 27, 0.86)' : 'rgba(128, 138, 152, 0.84)';
+        ctx.fill();
+
+        // Mediastinal shift arrows pushing toward patient LEFT (screen right)
+        ctx.strokeStyle = '#ef4444';
+        ctx.fillStyle = '#ef4444';
+        ctx.lineWidth = 1.6;
+        for (const dy of [-18, 0, 18]) {
+          const sx = ax + 8;
+          const ex = HALF + 14;
+          ctx.beginPath();
+          ctx.moveTo(sx, ay + dy);
+          ctx.lineTo(ex, ay + dy);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(ex + 5, ay + dy);
+          ctx.lineTo(ex - 2, ay + dy - 3.5);
+          ctx.lineTo(ex - 2, ay + dy + 3.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // 3. STEMI (LAD occlusion) on mid_thorax_t6
+      if (pId === 'stemi_lad' && sid === 'mid_thorax_t6') {
+        const cx = geom.toCanvasX(176);
+        const cy = geom.toCanvasY(134);
+        ctx.beginPath();
+        ctx.arc(cx, cy, geom.toCanvasR(14) + pulseGlow * 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(249, 115, 22, ${0.35 + pulseGlow * 0.28})`;
+        ctx.fill();
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // 4. Splenic Rupture & Hemoperitoneum on upper_abdomen_t11
+      if (pId === 'splenic_rupture' && sid === 'upper_abdomen_t11') {
+        // Free fluid/blood crescent around spleen (patient LEFT = screen RIGHT: x ≈ 224, y ≈ 178)
+        const sx = geom.toCanvasX(224);
+        const sy = geom.toCanvasY(182);
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, geom.toCanvasR(34), geom.toCanvasR(28), 0.3, 0, Math.PI * 2);
+        ctx.fillStyle =
+          mode === 'ct'
+            ? `rgba(195, 206, 220, ${0.46 + pulseGlow * 0.16})`
+            : mode === 'mri'
+              ? `rgba(235, 245, 255, ${0.52 + pulseGlow * 0.18})`
+              : `rgba(220, 38, 38, ${0.48 + pulseGlow * 0.2})`;
+        ctx.fill();
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Splenic laceration jagged crack
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx - 10, sy - 10);
+        ctx.lineTo(sx + 2, sy);
+        ctx.lineTo(sx - 5, sy + 9);
+        ctx.stroke();
+      }
+
+      // 5. Femur Fracture & Compartment Hematoma on mid_thigh
+      if (pId === 'femur_fracture' && sid === 'mid_thigh') {
+        const fx = geom.toCanvasX(218); // Left thigh (screen right)
+        const fy = geom.toCanvasY(160);
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, geom.toCanvasR(30), geom.toCanvasR(30), 0, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(220, 38, 38, ${0.32 + pulseGlow * 0.18})`;
+        ctx.fill();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Fracture crack line across femur bone
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(fx - 12, fy - 9);
+        ctx.lineTo(fx, fy + 2);
+        ctx.lineTo(fx + 13, fy + 8);
+        ctx.stroke();
+      }
+
+      // 6. Airway Obstruction on neck_c5
+      if (pId === 'airway_obstruction' && sid === 'neck_c5') {
+        const tx = geom.toCanvasX(160);
+        const ty = geom.toCanvasY(128);
+        ctx.beginPath();
+        ctx.arc(tx, ty, geom.toCanvasR(9.5), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(168, 85, 247, ${0.8 + pulseGlow * 0.16})`;
+        ctx.fill();
+        ctx.strokeStyle = '#f0abfc';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+
+      // 7. Aortocaval Compression / Pregnancy >20w on mid_abdomen_l2 or pelvis_bladder
+      if ((pId === 'aortocaval_compression' || isPreg) && (sid === 'mid_abdomen_l2' || sid === 'pelvis_bladder')) {
+        // Enlarged Gravid Uterus anteriorly pressing back onto IVC (x ≈ 148, y ≈ 178)
+        const ux = geom.toCanvasX(160);
+        const uy = geom.toCanvasY(126);
+        ctx.beginPath();
+        ctx.ellipse(ux, uy, geom.toCanvasR(54), geom.toCanvasR(38), 0, 0, Math.PI * 2);
+        ctx.fillStyle =
+          mode === 'anatomical'
+            ? `rgba(236, 72, 153, ${0.34 + pulseGlow * 0.12})`
+            : `rgba(186, 200, 218, ${0.32 + pulseGlow * 0.12})`;
+        ctx.fill();
+        ctx.strokeStyle = '#ec4899';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        if (pId === 'aortocaval_compression') {
+          // Highlight IVC compression pinch zone + cyan LUD arrow toward patient LEFT (screen right!)
+          const ivcX = geom.toCanvasX(148);
+          const ivcY = geom.toCanvasY(176);
+          ctx.beginPath();
+          ctx.arc(ivcX, ivcY, geom.toCanvasR(12) + pulseGlow * 2, 0, Math.PI * 2);
+          ctx.strokeStyle = '#f43f5e';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Cyan LUD rescue arrow pointing screen RIGHT (patient left)
+          ctx.strokeStyle = '#22d3ee';
+          ctx.fillStyle = '#22d3ee';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(ux - 14, uy);
+          ctx.lineTo(ux + 28, uy);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(ux + 34, uy);
+          ctx.lineTo(ux + 25, uy - 4.5);
+          ctx.lineTo(ux + 25, uy + 4.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
     function drawCanvasCalloutLabel(item, mode) {
       if (!item) return;
       const shortHu = getCompactHu(item.huLabel);
@@ -1155,18 +1499,12 @@ export default function AxialSliceViewer({
       const textW = ctx.measureText(text).width;
       const boxW = Math.min(200, textW + padX * 2);
 
-      // Anchor neatly above or below the shape without leaving canvas bounds
       let bx = item.cx - boxW * 0.5;
       let by = item.cy - item.ry - boxH - 10;
-      if (by < 28) {
-        by = item.cy + item.ry + 10;
-      }
-      if (by + boxH > CH - 28) {
-        by = Math.max(28, CH - 28 - boxH);
-      }
+      if (by < 28) by = item.cy + item.ry + 10;
+      if (by + boxH > CH - 28) by = Math.max(28, CH - 28 - boxH);
       bx = Math.max(22, Math.min(CW - 22 - boxW, bx));
 
-      // Leader line from shape to label pill
       const anchorY = by < item.cy ? by + boxH : by;
       const anchorX = Math.max(bx + 8, Math.min(bx + boxW - 8, item.cx));
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
@@ -1176,13 +1514,11 @@ export default function AxialSliceViewer({
       ctx.lineTo(anchorX, anchorY);
       ctx.stroke();
 
-      // Anchor dot
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
       ctx.arc(item.cx, item.cy, 2.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rounded label pill
       traceRoundedRect(ctx, bx, by, boxW, boxH, 6);
       ctx.fillStyle = 'rgba(7, 14, 28, 0.92)';
       ctx.fill();
@@ -1197,10 +1533,9 @@ export default function AxialSliceViewer({
       ctx.restore();
     }
 
-    function drawRadiologicalHud(slice, heightPct, mode, genderNow, arterialWave, activeHuText) {
+    function drawRadiologicalHud(slice, geom, heightPct, mode, windowId, mriSeq, genderNow, arterialWave, activeHuText, isQuiz) {
       ctx.save();
 
-      // 1. Subtle CT / MRI Circular Scanner Bore Vignette & Film Grain
       if (mode === 'ct' || mode === 'mri') {
         if (noiseCanvasRef.current) {
           ctx.save();
@@ -1216,7 +1551,6 @@ export default function AxialSliceViewer({
         ctx.fillStyle = vig;
         ctx.fillRect(0, 0, CW, CH);
 
-        // Delicate circular gantry bore calibration circle
         ctx.strokeStyle = mode === 'ct' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(56, 189, 248, 0.14)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1224,11 +1558,9 @@ export default function AxialSliceViewer({
         ctx.stroke();
       }
 
-      // 2. Standard Radiological Orientation Letters: A (קדמי), P (אחורי), R (ימין המטופל), L (שמאל המטופל)
       const markerColor = mode === 'anatomical' ? '#7dd3fc' : '#cbd5e1';
       const subColor = mode === 'anatomical' ? 'rgba(148, 163, 184, 0.85)' : 'rgba(148, 163, 184, 0.72)';
 
-      // Top: A (קדמי)
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
@@ -1238,7 +1570,6 @@ export default function AxialSliceViewer({
       ctx.fillStyle = subColor;
       ctx.fillText('(קדמי)', HALF, 17);
 
-      // Bottom: P (אחורי)
       ctx.textBaseline = 'bottom';
       ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
       ctx.fillStyle = markerColor;
@@ -1247,7 +1578,6 @@ export default function AxialSliceViewer({
       ctx.fillStyle = subColor;
       ctx.fillText('(אחורי)', HALF, CH - 4);
 
-      // Left: R (ימין המטופל)
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
@@ -1258,7 +1588,6 @@ export default function AxialSliceViewer({
       ctx.fillText('ימין', 5, HALF + 6);
       ctx.fillText('המטופל', 5, HALF + 15);
 
-      // Right: L (שמאל המטופל)
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ctx.font = '800 11px "Segoe UI", Arial, sans-serif';
@@ -1269,7 +1598,7 @@ export default function AxialSliceViewer({
       ctx.fillText('שמאל', CW - 5, HALF + 6);
       ctx.fillText('המטופל', CW - 5, HALF + 15);
 
-      // 3. Top-Right Corner: Slice Code & Height (e.g., T6 / 68%)
+      // Top-Right Corner: Slice Code & Height
       const codeText = `${getSliceCode(slice)} / ${heightPct}%`;
       ctx.font = '700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       const codeW = ctx.measureText(codeText).width + 12;
@@ -1284,17 +1613,18 @@ export default function AxialSliceViewer({
       ctx.textBaseline = 'middle';
       ctx.fillText(codeText, CW - codeW * 0.5 - 7, 16.5);
 
-      // 4. Top-Left Corner: Modality / Hounsfield Unit Badge + Live Pulse LED
-      const compactActiveHu = getCompactHu(activeHuText);
+      // Top-Left Corner: Modality + Window/Sequence Badge
+      const winPreset = CT_WINDOW_PRESETS.find((w) => w.id === windowId) || CT_WINDOW_PRESETS[0];
+      const compactActiveHu = !isQuiz ? getCompactHu(activeHuText) : '';
       const modeBadgeText =
         mode === 'ct'
           ? compactActiveHu
             ? `CT • ${compactActiveHu}`
-            : 'CT • HU'
+            : `CT • ${winPreset.tag}`
           : mode === 'mri'
-            ? 'MRI • T2-W'
+            ? `MRI • ${mriSeq}`
             : 'ATLAS • 3D';
-      ctx.font = '700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.font = '700 9.2px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       const badgeW = ctx.measureText(modeBadgeText).width + 20;
       ctx.fillStyle = 'rgba(7, 13, 26, 0.78)';
       ctx.strokeStyle =
@@ -1307,7 +1637,6 @@ export default function AxialSliceViewer({
       ctx.fill();
       ctx.stroke();
 
-      // Synced cardiac indicator dot
       ctx.fillStyle =
         mode === 'ct'
           ? `rgba(248, 250, 252, ${0.45 + arterialWave * 0.55})`
@@ -1321,29 +1650,31 @@ export default function AxialSliceViewer({
       ctx.textBaseline = 'middle';
       ctx.fillText(modeBadgeText, 22, 16.5);
 
-      // 5. Bottom-Left: Subtle Radiological Scale Ruler (5 ס"מ)
+      // CALIBRATED 5cm Radiological Scale Ruler using actual geom.rx & geom.scale!
+      const halfWidthCm = SLICE_HALF_WIDTH_CM[slice?.id] || (geom.isDual ? 6.8 : 16.2);
+      const pxPerCm = (geom.rx / Math.max(2.5, halfWidthCm)) * (geom.scale > 0 ? 1 : 1);
+      const calibratedRulerW = Math.max(24, Math.min(92, Math.round(5 * pxPerCm)));
       const rulerX = 11;
       const rulerY = CH - 12;
-      const rulerW = 54;
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.65)';
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.72)';
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(rulerX, rulerY);
-      ctx.lineTo(rulerX + rulerW, rulerY);
+      ctx.lineTo(rulerX + calibratedRulerW, rulerY);
       for (let t = 0; t <= 5; t++) {
-        const tx = rulerX + (rulerW / 5) * t;
+        const tx = rulerX + (calibratedRulerW / 5) * t;
         const th = t === 0 || t === 5 ? 5 : 2.8;
         ctx.moveTo(tx, rulerY - th);
         ctx.lineTo(tx, rulerY + 1);
       }
       ctx.stroke();
       ctx.font = '600 8.5px "Segoe UI", "Heebo", Arial, sans-serif';
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
       ctx.fillText('5 ס"מ', rulerX, rulerY - 6);
 
-      // 6. Bottom-Right: Plane & Gender Tag
+      // Bottom-Right: Plane & Gender Tag
       ctx.font = '600 8.5px "Segoe UI", "Heebo", Arial, sans-serif';
       ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
       ctx.textAlign = 'right';
@@ -1362,32 +1693,35 @@ export default function AxialSliceViewer({
 
       const {
         activeSlice: slice,
+        cachedSliceShapes: cached,
         clampedHeightPct: hPct,
         gender: g,
+        pregnant: isPreg,
+        pathologyId: pId,
+        quizMode: isQuiz,
         hr: curHr,
         rr: curRr,
         imagingMode: mode,
+        ctWindow: windowId,
+        mriSequence: mriSeq,
         selectedStructureId: selId,
         hoveredStructureId: hovId,
       } = stateRef.current;
 
-      // Smooth gender morph interpolation
       const targetBlend = g === 'female' ? 1 : 0;
       femaleBlendRef.current += (targetBlend - femaleBlendRef.current) * Math.min(1, dt * 8);
       const femBlend = femaleBlendRef.current;
 
-      // Advance cardiac & respiratory cycles
       cardiacPhase += Math.max(0.45, (Number(curHr) || 76) / 60) * dt;
       respPhase += Math.max(0.12, (Number(curRr) || 15) / 60) * dt;
       const arterialWave = computeArterialWave(cardiacPhase);
-      const breathWave = 0.5 - 0.5 * Math.cos(respPhase * Math.PI * 2); // 0..1 smooth inspiration/expiration
+      const breathWave = 0.5 - 0.5 * Math.cos(respPhase * Math.PI * 2);
       const pulseGlow = 0.5 + 0.5 * Math.sin(clock * 5.2);
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, CW, CH);
 
-      // Background by imaging mode
       if (mode === 'ct') {
         ctx.fillStyle = '#020408';
         ctx.fillRect(0, 0, CW, CH);
@@ -1405,7 +1739,6 @@ export default function AxialSliceViewer({
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, CW, CH);
 
-        // Subtle anatomical coordinate reticle grid
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.055)';
         ctx.lineWidth = 0.8;
         for (let p = 32; p < CW; p += 32) {
@@ -1420,7 +1753,6 @@ export default function AxialSliceViewer({
         }
       }
 
-      // Faint radiological central crosshairs
       ctx.strokeStyle =
         mode === 'anatomical' ? 'rgba(56, 189, 248, 0.09)' : 'rgba(148, 163, 184, 0.08)';
       ctx.lineWidth = 0.8;
@@ -1438,145 +1770,77 @@ export default function AxialSliceViewer({
         return;
       }
 
-      const geom = buildSliceGeometryTransform(slice, femBlend);
-      const hasLungs = geom.rawShapes.some((sh) => sh?.pulseType === 'lung');
+      const geom = buildSliceGeometryTransform(slice, cached, femBlend);
+      const hasLungs = cached.some((sh) => sh.pulseType === 'lung');
       const chestBreathScale = hasLungs ? 1 + (breathWave - 0.5) * 0.022 : 1;
 
-      // 1. Render Outer Body Contour(s) — Single Torso/Head/Neck OR Dual Bilateral Limbs
       if (geom.isDual) {
-        drawBodyContourEllipse(
-          HALF - geom.limbOffset,
-          HALF,
-          geom.rx,
-          geom.ry,
-          mode,
-          femBlend,
-          true
-        );
-        drawBodyContourEllipse(
-          HALF + geom.limbOffset,
-          HALF,
-          geom.rx,
-          geom.ry,
-          mode,
-          femBlend,
-          true
-        );
+        drawBodyContourEllipse(HALF - geom.limbOffset, HALF, geom.rx, geom.ry, mode, windowId, mriSeq, femBlend, true);
+        drawBodyContourEllipse(HALF + geom.limbOffset, HALF, geom.rx, geom.ry, mode, windowId, mriSeq, femBlend, true);
       } else {
-        drawBodyContourEllipse(
-          HALF,
-          HALF,
-          geom.rx * chestBreathScale,
-          geom.ry * chestBreathScale,
-          mode,
-          femBlend,
-          false
-        );
+        drawBodyContourEllipse(HALF, HALF, geom.rx * chestBreathScale, geom.ry * chestBreathScale, mode, windowId, mriSeq, femBlend, false);
       }
 
-      // 2. Precompute screen-space geometry for every shape in slice.shapes
-      const prepared = geom.rawShapes.map((sh, idx) => {
-        const sid = sh.structureId || sh.id || `shape_${idx}`;
-        const st = ATLAS_STRUCTURES_MAP?.[sid] || null;
-        const tissue = classifyTissue(sh, st);
-        const type = String(sh.type || sh.kind || (sh.r != null && sh.rx == null ? 'circle' : 'ellipse')).toLowerCase();
+      // Fast numeric transform over pre-cached shape descriptors (zero regexes per frame!)
+      const prepared = cached.map((sh) => {
+        const shiftX = sh.femaleShiftX * femBlend;
+        const shiftY = sh.femaleShiftY * femBlend;
+        const fScaleX = 1 + (sh.femaleScaleX - 1) * femBlend;
+        const fScaleY = 1 + (sh.femaleScaleY - 1) * femBlend;
 
-        // Smooth gender-specific shift & scale morphing (e.g., femaleShiftX / femaleScaleX)
-        const shiftX = (Number(sh.femaleShiftX) || 0) * femBlend;
-        const shiftY = (Number(sh.femaleShiftY) || 0) * femBlend;
-        const fScaleX = 1 + ((Number(sh.femaleScaleX) || 1) - 1) * femBlend;
-        const fScaleY = 1 + ((Number(sh.femaleScaleY) || 1) - 1) * femBlend;
+        const cx = geom.toCanvasX(sh.baseX + shiftX);
+        const cy = geom.toCanvasY(sh.baseY + shiftY);
+        let rx = geom.toCanvasR(sh.baseRx * fScaleX);
+        let ry = geom.toCanvasR(sh.baseRy * fScaleY);
 
-        const cx = geom.toCanvasX((Number(sh.x ?? sh.cx ?? 0)) + shiftX);
-        const cy = geom.toCanvasY((Number(sh.y ?? sh.cy ?? 0)) + shiftY);
-        const rot = normalizeRotation(sh.rot ?? sh.rotation ?? 0);
-
-        let rx = geom.toCanvasR((sh.rx ?? sh.r ?? 10) * fScaleX);
-        let ry = geom.toCanvasR((sh.ry ?? sh.r ?? 10) * fScaleY);
-        const pulseType = sh.pulseType || null;
-
-        // Apply physiological motion synced to HR & RR
-        if (pulseType === 'heart') {
+        if (sh.pulseType === 'heart') {
           const heartScale = 1 - arterialWave * 0.088;
           rx *= heartScale;
           ry *= heartScale;
-        } else if (pulseType === 'artery') {
+        } else if (sh.pulseType === 'artery') {
           const arteryScale = 1 + arterialWave * 0.145;
           rx *= arteryScale;
           ry *= arteryScale;
-        } else if (pulseType === 'lung') {
+        } else if (sh.pulseType === 'lung') {
           rx *= 1 + (breathWave - 0.5) * 0.075;
           ry *= 1 + (breathWave - 0.5) * 0.095;
         }
 
         let innerRx = 0;
         let innerRy = 0;
-        if (type === 'ring') {
-          const explicitThick = sh.thickness ?? sh.ringWidth ?? sh.strokeWidth ?? sh.lineWidth;
-          if (sh.innerRx != null || sh.innerRy != null) {
-            innerRx = geom.toCanvasR((sh.innerRx ?? sh.innerR ?? 0) * fScaleX);
-            innerRy = geom.toCanvasR((sh.innerRy ?? sh.innerR ?? 0) * fScaleY);
-          } else if (sh.innerR != null) {
-            innerRx = geom.toCanvasR(sh.innerR * fScaleX);
-            innerRy = geom.toCanvasR(sh.innerR * fScaleY);
-          } else if (explicitThick != null && Number.isFinite(Number(explicitThick))) {
-            const rawT = Number(explicitThick);
-            const tPx = rawT <= 1.2 && geom.scale > 20 ? rawT * geom.scale : rawT * Math.min(geom.scale, 1.4);
+        if (sh.type === 'ring') {
+          if (sh.innerRxRaw != null || sh.innerRyRaw != null) {
+            innerRx = geom.toCanvasR((sh.innerRxRaw ?? 0) * fScaleX);
+            innerRy = geom.toCanvasR((sh.innerRyRaw ?? 0) * fScaleY);
+          } else if (sh.explicitThick != null) {
+            const tPx = sh.explicitThick <= 1.2 && geom.scale > 20 ? sh.explicitThick * geom.scale : sh.explicitThick * Math.min(geom.scale, 1.4);
             innerRx = Math.max(1.2, rx - tPx);
             innerRy = Math.max(1.2, ry - tPx);
           } else {
-            // Anatomically authentic annular wall thickness for cranium, ribcage, skin envelope, diaphragm
             const minDim = Math.min(rx, ry);
             let wallPx;
-            if (sid === 'skin_envelope') {
-              wallPx = Math.max(5.5, Math.min(9.5, minDim * 0.1)) + femBlend * 1.4;
-            } else if (sid === 'skull') {
-              wallPx = Math.max(6.5, Math.min(9.2, minDim * 0.115));
-            } else if (sid === 'ribcage') {
-              wallPx = Math.max(4.5, Math.min(6.4, minDim * 0.085));
-            } else if (sid === 'diaphragm') {
-              wallPx = Math.max(3.4, Math.min(5.0, minDim * 0.07));
-            } else {
-              wallPx = Math.max(4.0, Math.min(8.5, minDim * 0.13));
-            }
+            if (sh.structureId === 'skin_envelope') wallPx = Math.max(5.5, Math.min(9.5, minDim * 0.1)) + femBlend * 1.4;
+            else if (sh.structureId === 'skull') wallPx = Math.max(6.5, Math.min(9.2, minDim * 0.115));
+            else if (sh.structureId === 'ribcage') wallPx = Math.max(4.5, Math.min(6.4, minDim * 0.085));
+            else if (sh.structureId === 'diaphragm') wallPx = Math.max(3.4, Math.min(5.0, minDim * 0.07));
+            else wallPx = Math.max(4.0, Math.min(8.5, minDim * 0.13));
             innerRx = Math.max(1.5, rx - wallPx);
             innerRy = Math.max(1.5, ry - wallPx);
           }
         }
 
-        const parsedHu = parseHuNumber(sh, st);
-        const hu = parsedHu !== null ? parsedHu : inferDefaultHu(tissue);
-        const huLabel = getHuLabel(sh, st, tissue);
-        const labelHe = sh.labelHe || sh.nameHe || sh.label || st?.nameHe || st?.titleHe || sid;
-
         return {
-          idx,
-          structureId: sid,
-          labelHe,
-          nameEn: st?.nameEn || st?.latin || '',
-          hu,
-          huLabel,
-          tissue,
-          type,
+          ...sh,
           cx,
           cy,
           rx,
           ry,
           innerRx,
           innerRy,
-          rot,
-          pulseType,
-          anatColor: inferAnatomicalColor(sh, st, tissue),
-          ctGray: typeof sh.ctGray === 'number' ? sh.ctGray : null,
-          mriGray: typeof sh.mriGray === 'number' ? sh.mriGray : null,
-          ctColor: sh.ctColor || sh.ctShade || null,
-          mriColor: sh.mriColor || sh.mriT2 || null,
-          opacity: sh.opacity,
           hasInnerNestedShape: false,
         };
       });
 
-      // Detect whether any ring encloses another anatomical shape (e.g., cranium around brain)
       for (let i = 0; i < prepared.length; i++) {
         const ring = prepared[i];
         if (ring.type !== 'ring' || ring.innerRx < 3) continue;
@@ -1595,10 +1859,8 @@ export default function AxialSliceViewer({
         }
       }
 
-      // Save screen-space shapes for exact reverse-order pointer picking
       renderedShapesRef.current = prepared;
 
-      // 3. Draw every shape in order (re-draw highlighted shape outline crisp on top!)
       let selectedItemForCallout = null;
       let activeHuReadout = null;
 
@@ -1606,7 +1868,7 @@ export default function AxialSliceViewer({
         const item = prepared[i];
         const isSel = Boolean(selId && item.structureId === selId);
         const isHov = Boolean(hovId && item.structureId === hovId);
-        drawSingleShape(item, mode, arterialWave, breathWave, isSel, isHov, pulseGlow);
+        drawSingleShape(item, mode, windowId, mriSeq, arterialWave, breathWave, isSel, isHov, pulseGlow);
         if (isSel) {
           selectedItemForCallout = item;
           activeHuReadout = item.huLabel;
@@ -1616,17 +1878,22 @@ export default function AxialSliceViewer({
         }
       }
 
-      // 4. Draw crisp on-canvas callout pill for active selected structure (or hovered when none selected)
-      const calloutTarget =
-        selectedItemForCallout ||
-        (hovId ? prepared.find((p) => p.structureId === hovId) : null);
-      if (calloutTarget) {
-        drawCanvasCalloutLabel(calloutTarget, mode);
+      // Render pathology/pregnancy overlay directly on matching slice!
+      if ((pId && pId !== 'normal') || (g === 'female' && isPreg)) {
+        drawPathologySliceOverlay(slice, geom, mode, mriSeq, pId, g === 'female' && isPreg, pulseGlow);
       }
 
-      // 5. Render Radiological HUD (CT/MRI grain, vignette, A/P/R/L, ruler, code badge)
-      drawRadiologicalHud(slice, hPct, mode, g, arterialWave, activeHuReadout);
+      // Suppress structure name callout in Quiz Mode so answer isn't spoiled!
+      if (!isQuiz) {
+        const calloutTarget =
+          selectedItemForCallout ||
+          (hovId ? prepared.find((p) => p.structureId === hovId) : null);
+        if (calloutTarget) {
+          drawCanvasCalloutLabel(calloutTarget, mode);
+        }
+      }
 
+      drawRadiologicalHud(slice, geom, hPct, mode, windowId, mriSeq, g, arterialWave, activeHuReadout, isQuiz);
       ctx.restore();
     };
 
@@ -1635,7 +1902,7 @@ export default function AxialSliceViewer({
   }, []);
 
   /* ==========================================================================
-     REVERSE DRAW-ORDER INTERACTIVE POINTER PICKING
+     REVERSE DRAW-ORDER INTERACTIVE POINTER PICKING (THROTTLED HOVER)
      ========================================================================== */
 
   const pickShapeAtPointer = (event) => {
@@ -1648,7 +1915,6 @@ export default function AxialSliceViewer({
     const py = ((event.clientY - rect.top) / rect.height) * CH;
     const items = renderedShapesRef.current;
 
-    // Reverse draw order: front-most organ/vessel picked first!
     for (let i = items.length - 1; i >= 0; i--) {
       const item = items[i];
       const dx = px - item.cx;
@@ -1668,7 +1934,7 @@ export default function AxialSliceViewer({
           const inRx = Math.max(1, item.innerRx - 3.5);
           const inRy = Math.max(1, item.innerRy - 3.5);
           const inEq = (lx * lx) / (inRx * inRx) + (ly * ly) / (inRy * inRy);
-          if (inEq < 1) continue; // Let inner organs remain clickable even if ring drawn later
+          if (inEq < 1) continue;
         }
         return { item, px, py };
       }
@@ -1677,6 +1943,10 @@ export default function AxialSliceViewer({
   };
 
   const handlePointerMove = (e) => {
+    const now = performance.now();
+    if (now - lastHoverTsRef.current < HOVER_THROTTLE_MS) return;
+    lastHoverTsRef.current = now;
+
     const hit = pickShapeAtPointer(e);
     if (hit) {
       const { item, px, py } = hit;
@@ -1714,6 +1984,19 @@ export default function AxialSliceViewer({
 
   const activeSliceCode = getSliceCode(activeSlice);
   const activeSlicePct = activeSlice ? getSliceHeightPct(activeSlice) : clampedHeightPct;
+  const activeWindowMeta = CT_WINDOW_PRESETS.find((w) => w.id === ctWindow) || CT_WINDOW_PRESETS[0];
+  const activeMriMeta = MRI_SEQUENCES.find((s) => s.id === mriSequence) || MRI_SEQUENCES[0];
+  const activePathologyMeta =
+    pathologyId && pathologyId !== 'normal'
+      ? PATHOLOGY_OVERLAYS?.find((p) => p.id === pathologyId)
+      : null;
+  const pathologyMatchesSlice = Boolean(
+    activePathologyMeta &&
+      activeSlice &&
+      (activePathologyMeta.sliceId === activeSlice.id ||
+        (pathologyId === 'tension_pneumothorax' && activeSlice.id === 'upper_thorax_t3') ||
+        (pathologyId === 'aortocaval_compression' && activeSlice.id === 'pelvis_bladder'))
+  );
 
   return (
     <div
@@ -1730,7 +2013,7 @@ export default function AxialSliceViewer({
         color: '#f1f5f9',
       }}
     >
-      {/* HEADER: TITLE + 3 CLINICAL IMAGING MODE SWITCHER */}
+      {/* HEADER: TITLE + IMAGING MODES + WINDOW/SEQUENCE CONTROLS */}
       <div
         className="axial-header"
         style={{
@@ -1739,7 +2022,7 @@ export default function AxialSliceViewer({
           borderBottom: '1px solid rgba(148, 163, 184, 0.14)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 8,
+          gap: 7,
         }}
       >
         <div
@@ -1855,9 +2138,69 @@ export default function AxialSliceViewer({
             );
           })}
         </div>
+
+        {/* CT CLINICAL WINDOW PRESETS (Soft Tissue / Lung / Bone / Brain) */}
+        {imagingMode === 'ct' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+            {CT_WINDOW_PRESETS.map((w) => {
+              const active = ctWindow === w.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => setCtWindow(w.id)}
+                  title={`חלון CT: ${w.tag}`}
+                  style={{
+                    border: active ? '1px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.2)',
+                    background: active ? 'rgba(56, 189, 248, 0.22)' : 'rgba(15, 23, 42, 0.72)',
+                    color: active ? '#e0f2fe' : '#94a3b8',
+                    borderRadius: 7,
+                    padding: '4px 4px',
+                    fontSize: '0.67rem',
+                    fontWeight: active ? 800 : 600,
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {w.labelHe}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* MRI SEQUENCE TOGGLE (T2 / T1 / FLAIR) */}
+        {imagingMode === 'mri' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+            {MRI_SEQUENCES.map((seq) => {
+              const active = mriSequence === seq.id;
+              return (
+                <button
+                  key={seq.id}
+                  type="button"
+                  onClick={() => setMriSequence(seq.id)}
+                  title={seq.desc}
+                  style={{
+                    border: active ? '1px solid #818cf8' : '1px solid rgba(148, 163, 184, 0.2)',
+                    background: active ? 'rgba(99, 102, 241, 0.26)' : 'rgba(15, 23, 42, 0.72)',
+                    color: active ? '#e0e7ff' : '#94a3b8',
+                    borderRadius: 7,
+                    padding: '4px 6px',
+                    fontSize: '0.69rem',
+                    fontWeight: active ? 800 : 600,
+                    fontFamily: 'ui-monospace, SFMono-Regular, monospace',
+                    cursor: 'pointer',
+                  }}
+                >
+                  MRI {seq.labelHe}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* SLICE HEIGHT SLIDER (15% -> 95%) + QUICK LEVEL CHIPS */}
+      {/* STACK TOGGLE (גו וראש vs גפיים) + SLICE HEIGHT SLIDER + CHIPS */}
       <div
         className="axial-level-controls"
         style={{
@@ -1869,6 +2212,57 @@ export default function AxialSliceViewer({
           gap: 7,
         }}
       >
+        {/* Torso vs Limb Stack Toggle */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ fontSize: '0.69rem', color: '#94a3b8', fontWeight: 700 }}>ערימת חתכים:</span>
+          <div
+            style={{
+              display: 'inline-grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 3,
+              padding: 2,
+              background: 'rgba(7, 13, 26, 0.85)',
+              borderRadius: 8,
+              border: '1px solid rgba(148, 163, 184, 0.18)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => handleSwitchStack('torso')}
+              style={{
+                border: 'none',
+                borderRadius: 6,
+                padding: '3px 10px',
+                fontSize: '0.69rem',
+                fontWeight: activeStack === 'torso' ? 800 : 600,
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+                background: activeStack === 'torso' ? 'rgba(14, 165, 233, 0.34)' : 'transparent',
+                color: activeStack === 'torso' ? '#e0f2fe' : '#94a3b8',
+              }}
+            >
+              🧍 גו וראש ({slicesByStack.torso.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchStack('limb')}
+              style={{
+                border: 'none',
+                borderRadius: 6,
+                padding: '3px 10px',
+                fontSize: '0.69rem',
+                fontWeight: activeStack === 'limb' ? 800 : 600,
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+                background: activeStack === 'limb' ? 'rgba(14, 165, 233, 0.34)' : 'transparent',
+                color: activeStack === 'limb' ? '#e0f2fe' : '#94a3b8',
+              }}
+            >
+              🦵 גפיים ({slicesByStack.limb.length})
+            </button>
+          </div>
+        </div>
+
         <div
           className="axial-slider-row"
           style={{
@@ -1883,11 +2277,11 @@ export default function AxialSliceViewer({
           <input
             type="range"
             className="axial-height-slider"
-            min={15}
-            max={95}
+            min={minStackPct}
+            max={maxStackPct}
             step={1}
             dir="ltr"
-            value={clampedHeightPct}
+            value={Math.max(minStackPct, Math.min(maxStackPct, clampedHeightPct))}
             aria-label="גובה החתך האקסיאלי באחוזים"
             onChange={(e) => onChangeSliceHeightPct?.(Number(e.target.value))}
             style={{
@@ -1915,7 +2309,7 @@ export default function AxialSliceViewer({
           </span>
         </div>
 
-        {/* QUICK CLICKABLE LEVEL CHIPS */}
+        {/* QUICK CLICKABLE LEVEL CHIPS FOR ACTIVE STACK */}
         <div
           className="axial-level-chips"
           style={{
@@ -1924,7 +2318,7 @@ export default function AxialSliceViewer({
             gap: 4,
           }}
         >
-          {slices.map((s) => {
+          {stackSlices.map((s) => {
             const sPct = getSliceHeightPct(s);
             const isActive = activeSlice && s.id === activeSlice.id;
             return (
@@ -1935,12 +2329,8 @@ export default function AxialSliceViewer({
                 onClick={() => onChangeSliceHeightPct?.(sPct)}
                 title={`${s.titleHe || ''} (${sPct}%)`}
                 style={{
-                  border: isActive
-                    ? '1px solid #38bdf8'
-                    : '1px solid rgba(148, 163, 184, 0.2)',
-                  background: isActive
-                    ? 'rgba(14, 165, 233, 0.24)'
-                    : 'rgba(22, 34, 58, 0.78)',
+                  border: isActive ? '1px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.2)',
+                  background: isActive ? 'rgba(14, 165, 233, 0.24)' : 'rgba(22, 34, 58, 0.78)',
                   color: isActive ? '#e0f2fe' : '#cbd5e1',
                   borderRadius: 99,
                   padding: '2.5px 8px',
@@ -1971,7 +2361,9 @@ export default function AxialSliceViewer({
           borderRadius: 12,
           overflow: 'hidden',
           background: '#03060d',
-          border: '1px solid rgba(56, 189, 248, 0.24)',
+          border: pathologyMatchesSlice
+            ? '1px solid rgba(239, 68, 68, 0.65)'
+            : '1px solid rgba(56, 189, 248, 0.24)',
           boxShadow: 'inset 0 0 28px rgba(0, 0, 0, 0.72), 0 8px 22px rgba(0, 0, 0, 0.45)',
           userSelect: 'none',
         }}
@@ -1990,7 +2382,7 @@ export default function AxialSliceViewer({
           }}
         />
 
-        {/* CRISP FLOATING HOVER TOOLTIP */}
+        {/* CRISP FLOATING HOVER TOOLTIP (MASKED IN QUIZ MODE!) */}
         {tooltip && (
           <div
             className="axial-tooltip"
@@ -2002,7 +2394,7 @@ export default function AxialSliceViewer({
               pointerEvents: 'none',
               zIndex: 10,
               background: 'rgba(7, 13, 26, 0.95)',
-              border: '1px solid rgba(56, 189, 248, 0.72)',
+              border: quizMode ? '1px solid rgba(250, 204, 21, 0.72)' : '1px solid rgba(56, 189, 248, 0.72)',
               borderRadius: 9,
               padding: '5px 9px',
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.68)',
@@ -2012,32 +2404,62 @@ export default function AxialSliceViewer({
               textAlign: 'right',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', fontWeight: 800, color: '#f8fafc' }}>
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: tooltip.color,
-                  border: '1px solid rgba(255,255,255,0.45)',
-                  flexShrink: 0,
-                }}
-              />
-              <span>
-                {tooltip.labelHe} • <span style={{ color: '#7dd3fc', fontFamily: 'ui-monospace, monospace' }}>{tooltip.huLabel}</span>
-              </span>
-            </div>
-            {tooltip.nameEn && (
-              <div style={{ fontSize: '0.65rem', color: '#94a3b8', marginTop: 1 }}>
-                {tooltip.nameEn}
+            {quizMode ? (
+              <div style={{ fontSize: '0.73rem', fontWeight: 800, color: '#fde047' }}>
+                🎯 לחץ לסימון מבנה זה (חידון CT/MRI)
               </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', fontWeight: 800, color: '#f8fafc' }}>
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: tooltip.color,
+                      border: '1px solid rgba(255,255,255,0.45)',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>
+                    {tooltip.labelHe} • <span style={{ color: '#7dd3fc', fontFamily: 'ui-monospace, monospace' }}>{tooltip.huLabel}</span>
+                  </span>
+                </div>
+                {tooltip.nameEn && (
+                  <div style={{ fontSize: '0.65rem', color: '#94a3b8', marginTop: 1 }}>
+                    {tooltip.nameEn}
+                  </div>
+                )}
+                <div style={{ fontSize: '0.62rem', color: '#38bdf8', marginTop: 2, display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <Crosshair size={9} /> לחץ למיקוד במודל ה-3D ובמדריך
+                </div>
+              </>
             )}
-            <div style={{ fontSize: '0.62rem', color: '#38bdf8', marginTop: 2, display: 'flex', alignItems: 'center', gap: 3 }}>
-              <Crosshair size={9} /> לחץ למיקוד במודל ה-3D ובמדריך
-            </div>
           </div>
         )}
       </div>
+
+      {/* ACTIVE PATHOLOGY BANNER ON MATCHING SLICE */}
+      {pathologyMatchesSlice && activePathologyMeta && (
+        <div
+          style={{
+            margin: '0 12px 6px',
+            padding: '5px 9px',
+            borderRadius: 8,
+            background: 'rgba(239, 68, 68, 0.14)',
+            border: '1px solid rgba(248, 113, 113, 0.45)',
+            fontSize: '0.69rem',
+            color: '#fecaca',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontWeight: 700,
+          }}
+        >
+          <AlertTriangle size={13} style={{ color: '#f87171', flexShrink: 0 }} />
+          <span>ממצא פתולוגי פעיל בחתך: {activePathologyMeta.nameHe}</span>
+        </div>
+      )}
 
       {/* RADIOLOGICAL CALIBRATION SCALE BAR FOR CT / MRI MODES */}
       {imagingMode !== 'anatomical' && (
@@ -2055,40 +2477,69 @@ export default function AxialSliceViewer({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.65rem', color: '#94a3b8', fontWeight: 700 }}>
-            <span>{imagingMode === 'ct' ? 'סולם צפיפות האונספילד (Hounsfield Units)' : 'עוצמת אות MRI משוקלל T2'}</span>
-            <span style={{ color: '#7dd3fc', fontFamily: 'ui-monospace, monospace' }}>
-              {imagingMode === 'ct' ? 'W:400 / L:40' : 'TR:4000 / TE:95'}
+            <span>
+              {imagingMode === 'ct'
+                ? `חלון ${activeWindowMeta.labelHe} (HU)`
+                : `רצף MRI ${activeMriMeta.labelHe} — ${activeMriMeta.desc}`}
+            </span>
+            <span style={{ color: '#7dd3fc', fontFamily: 'ui-monospace, monospace', flexShrink: 0 }}>
+              {imagingMode === 'ct' ? activeWindowMeta.tag : activeMriMeta.badge}
             </span>
           </div>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: `repeat(${imagingMode === 'ct' ? CT_HU_LEGEND.length : MRI_T2_LEGEND.length}, 1fr)`,
+              gridTemplateColumns: `repeat(${imagingMode === 'ct' ? CT_HU_LEGEND.length : MRI_LEGENDS[mriSequence].length}, 1fr)`,
               gap: 2,
               borderRadius: 5,
               overflow: 'hidden',
             }}
           >
-            {(imagingMode === 'ct' ? CT_HU_LEGEND : MRI_T2_LEGEND).map((stop, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: stop.bg,
-                  color: stop.text,
-                  padding: '2.5px 2px',
-                  textAlign: 'center',
-                  fontSize: '0.58rem',
-                  fontWeight: 700,
-                  lineHeight: 1.15,
-                  border: '1px solid rgba(148, 163, 184, 0.16)',
-                }}
-              >
-                <div>{stop.label}</div>
-                <div style={{ opacity: 0.85, fontSize: '0.54rem', fontFamily: 'ui-monospace, monospace' }}>
-                  {stop.hu || stop.signal}
-                </div>
-              </div>
-            ))}
+            {imagingMode === 'ct'
+              ? CT_HU_LEGEND.map((stop, idx) => {
+                  const rgb = huToCtWindowRgb(stop.hu, ctWindow);
+                  const lum = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114;
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        background: rgbStr(rgb),
+                        color: lum > 132 ? '#0b1324' : '#e2e8f0',
+                        padding: '2.5px 2px',
+                        textAlign: 'center',
+                        fontSize: '0.58rem',
+                        fontWeight: 700,
+                        lineHeight: 1.15,
+                        border: '1px solid rgba(148, 163, 184, 0.16)',
+                      }}
+                    >
+                      <div>{stop.label}</div>
+                      <div style={{ opacity: 0.85, fontSize: '0.54rem', fontFamily: 'ui-monospace, monospace' }}>
+                        {stop.huText}
+                      </div>
+                    </div>
+                  );
+                })
+              : MRI_LEGENDS[mriSequence].map((stop, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      background: stop.bg,
+                      color: stop.text,
+                      padding: '2.5px 2px',
+                      textAlign: 'center',
+                      fontSize: '0.58rem',
+                      fontWeight: 700,
+                      lineHeight: 1.15,
+                      border: '1px solid rgba(148, 163, 184, 0.16)',
+                    }}
+                  >
+                    <div>{stop.label}</div>
+                    <div style={{ opacity: 0.85, fontSize: '0.54rem', fontFamily: 'ui-monospace, monospace' }}>
+                      {stop.signal}
+                    </div>
+                  </div>
+                ))}
           </div>
         </div>
       )}
@@ -2106,7 +2557,6 @@ export default function AxialSliceViewer({
             gap: 8,
           }}
         >
-          {/* Slice Title & Subtitle */}
           <div className="axial-slice-heading">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <h4 style={{ margin: 0, fontSize: '0.84rem', fontWeight: 800, color: '#e0f2fe' }}>
@@ -2131,7 +2581,6 @@ export default function AxialSliceViewer({
             )}
           </div>
 
-          {/* Clinical Note Callout */}
           {(activeSlice.clinicalNote || activeSlice.noteHe || activeSlice.descriptionHe) && (
             <div
               className="axial-clinical-note"
@@ -2153,94 +2602,111 @@ export default function AxialSliceViewer({
             </div>
           )}
 
-          {/* Clickable Quick-Structure Pills for every visible structure in this slice */}
-          <div className="axial-structures-section">
+          {/* Structure Pills hidden in Quiz Mode to prevent spoilers */}
+          {quizMode ? (
             <div
               style={{
-                fontSize: '0.69rem',
+                padding: '7px 9px',
+                borderRadius: 9,
+                background: 'rgba(250, 204, 21, 0.1)',
+                border: '1px solid rgba(250, 204, 21, 0.35)',
+                fontSize: '0.71rem',
+                color: '#fef08a',
                 fontWeight: 700,
-                color: '#94a3b8',
-                marginBottom: 5,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                textAlign: 'center',
               }}
             >
-              <span>מבנים נצפים בחתך ({sliceStructurePills.length}) — לחץ לזיהוי ומיקוד:</span>
+              🎯 מצב חידון זיהוי פעיל — לחץ ישירות על המבנה בתמונת החתך או במודל ה-3D!
             </div>
-            <div
-              className="axial-structure-pills"
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 5,
-              }}
-            >
-              {sliceStructurePills.map((st) => {
-                const isSelected = selectedStructureId === st.structureId;
-                const isHovered = hoveredStructureId === st.structureId;
-                return (
-                  <button
-                    key={st.structureId}
-                    type="button"
-                    className={`axial-structure-pill ${isSelected ? 'selected' : ''} ${isHovered ? 'hovered' : ''}`}
-                    onMouseEnter={() => onHoverStructure?.(st.structureId)}
-                    onMouseLeave={() => onHoverStructure?.(null)}
-                    onClick={() => onSelectStructure?.(st.structureId)}
-                    title={`${st.labelHe}${st.nameEn ? ` (${st.nameEn})` : ''} • ${st.huLabel}`}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      padding: '3.5px 8px',
-                      borderRadius: 99,
-                      fontSize: '0.7rem',
-                      fontWeight: isSelected ? 800 : 600,
-                      fontFamily: 'inherit',
-                      cursor: 'pointer',
-                      transition: 'all 0.14s ease',
-                      background: isSelected
-                        ? 'rgba(56, 189, 248, 0.25)'
-                        : isHovered
-                          ? 'rgba(56, 189, 248, 0.14)'
-                          : 'rgba(22, 34, 58, 0.85)',
-                      color: isSelected || isHovered ? '#e0f2fe' : '#cbd5e1',
-                      border: isSelected
-                        ? '1px solid #38bdf8'
-                        : isHovered
-                          ? '1px solid rgba(103, 232, 249, 0.55)'
-                          : '1px solid rgba(148, 163, 184, 0.2)',
-                      boxShadow: isSelected ? '0 0 12px rgba(56, 189, 248, 0.3)' : 'none',
-                    }}
-                  >
-                    <span
+          ) : (
+            <div className="axial-structures-section">
+              <div
+                style={{
+                  fontSize: '0.69rem',
+                  fontWeight: 700,
+                  color: '#94a3b8',
+                  marginBottom: 5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span>מבנים נצפים בחתך ({sliceStructurePills.length}) — לחץ לזיהוי ומיקוד:</span>
+              </div>
+              <div
+                className="axial-structure-pills"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 5,
+                }}
+              >
+                {sliceStructurePills.map((st) => {
+                  const isSelected = selectedStructureId === st.structureId;
+                  const isHovered = hoveredStructureId === st.structureId;
+                  return (
+                    <button
+                      key={st.structureId}
+                      type="button"
+                      className={`axial-structure-pill ${isSelected ? 'selected' : ''} ${isHovered ? 'hovered' : ''}`}
+                      onMouseEnter={() => onHoverStructure?.(st.structureId)}
+                      onMouseLeave={() => onHoverStructure?.(null)}
+                      onClick={() => onSelectStructure?.(st.structureId)}
+                      title={`${st.labelHe}${st.nameEn ? ` (${st.nameEn})` : ''} • ${st.huLabel}`}
                       style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: '50%',
-                        background: st.color,
-                        border: '1px solid rgba(255, 255, 255, 0.4)',
-                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        padding: '3.5px 8px',
+                        borderRadius: 99,
+                        fontSize: '0.7rem',
+                        fontWeight: isSelected ? 800 : 600,
+                        fontFamily: 'inherit',
+                        cursor: 'pointer',
+                        transition: 'all 0.14s ease',
+                        background: isSelected
+                          ? 'rgba(56, 189, 248, 0.25)'
+                          : isHovered
+                            ? 'rgba(56, 189, 248, 0.14)'
+                            : 'rgba(22, 34, 58, 0.85)',
+                        color: isSelected || isHovered ? '#e0f2fe' : '#cbd5e1',
+                        border: isSelected
+                          ? '1px solid #38bdf8'
+                          : isHovered
+                            ? '1px solid rgba(103, 232, 249, 0.55)'
+                            : '1px solid rgba(148, 163, 184, 0.2)',
+                        boxShadow: isSelected ? '0 0 12px rgba(56, 189, 248, 0.3)' : 'none',
                       }}
-                    />
-                    <span>{st.labelHe}</span>
-                    {imagingMode === 'ct' && (
+                    >
                       <span
                         style={{
-                          fontSize: '0.62rem',
-                          color: '#7dd3fc',
-                          fontFamily: 'ui-monospace, monospace',
-                          opacity: 0.9,
+                          width: 7,
+                          height: 7,
+                          borderRadius: '50%',
+                          background: st.color,
+                          border: '1px solid rgba(255, 255, 255, 0.4)',
+                          flexShrink: 0,
                         }}
-                      >
-                        {getCompactHu(st.huLabel)}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                      />
+                      <span>{st.labelHe}</span>
+                      {imagingMode === 'ct' && (
+                        <span
+                          style={{
+                            fontSize: '0.62rem',
+                            color: '#7dd3fc',
+                            fontFamily: 'ui-monospace, monospace',
+                            opacity: 0.9,
+                          }}
+                        >
+                          {getCompactHu(st.huLabel)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

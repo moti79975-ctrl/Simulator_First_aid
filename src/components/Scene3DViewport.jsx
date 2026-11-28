@@ -4,15 +4,44 @@ import { PhoneCall, Zap, ShieldAlert, Camera, RotateCcw, Users, CheckCircle2 } f
 import { BYSTANDERS_DATA } from '../data/anatomyDatabase';
 
 /**
+ * Dispose all geometries, materials and textures in a Three.js scene tree cleanly
+ */
+function disposeSceneGraph(root) {
+  if (!root) return;
+  const geometries = new Set();
+  const materials = new Set();
+  const textures = new Set();
+
+  root.traverse((obj) => {
+    if (obj.geometry) geometries.add(obj.geometry);
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (!m) return;
+        materials.add(m);
+        Object.values(m).forEach((val) => {
+          if (val && val.isTexture) textures.add(val);
+        });
+      });
+    }
+  });
+
+  textures.forEach((t) => typeof t.dispose === 'function' && t.dispose());
+  materials.forEach((m) => typeof m.dispose === 'function' && m.dispose());
+  geometries.forEach((g) => typeof g.dispose === 'function' && g.dispose());
+}
+
+/**
  * src/components/Scene3DViewport.jsx
  * זירת תאונה תלת-ממדית אינטראקטיבית מלאה באמצעות Three.js טהור בתוך useEffect:
  * - כביש לילה עירוני, רכב פגוע עם פנסים, מהבהבי מצוקה ורסיסי זכוכית
- * - פצוע ראשי עם נשימה חיה ושלולית דם דינמית המתרחבת לפי איבוד הדם
- * - 3 עוברי אורח אינטראקטיביים (Raycaster): הזעקת מד"א 101, הבאת AED, הרחקת סקרנים
+ * - פצוע ראשי עם נשימה חיה, הרמת שתי רגליים במנח הלם לפגיעות מרכזיות, שמיכת מילוט תרמית, Chest Seal, גוף זר נעוץ וסד קיבוע
+ * - 3 עוברי אורח אינטראקטיביים (Raycaster מוגבל לקנבס), Pinch-to-Zoom במגע וניקוי GPU מלא ללא דליפות זיכרון
  */
 export default function Scene3DViewport({
   gender,
   bodyRegionId,
+  scenario = null,
   physiologyRef,
   interventionsRef,
   bystanders,
@@ -23,6 +52,7 @@ export default function Scene3DViewport({
   const mountRef = useRef(null);
   const cameraTargetPresetRef = useRef('overview');
   const bystandersRef = useRef(bystanders);
+  const scenarioRef = useRef(scenario);
   const onActivateRef = useRef(onActivateBystander);
 
   const [hoveredId, setHoveredId] = useState(null);
@@ -32,6 +62,10 @@ export default function Scene3DViewport({
   useEffect(() => {
     bystandersRef.current = bystanders;
   }, [bystanders]);
+
+  useEffect(() => {
+    scenarioRef.current = scenario;
+  }, [scenario]);
 
   useEffect(() => {
     onActivateRef.current = onActivateBystander;
@@ -62,10 +96,11 @@ export default function Scene3DViewport({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
+    renderer.domElement.style.touchAction = 'none';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // 2. Lighting (Streetlamp + Moonlight + Hazard Glow)
+    // 2. Lighting
     const ambient = new THREE.AmbientLight(0xa3c0f0, 0.92);
     scene.add(ambient);
 
@@ -89,14 +124,12 @@ export default function Scene3DViewport({
     scene.add(streetSpot);
     scene.add(streetSpot.target);
 
-    // Car headlight warm spill
     const headLightSpot = new THREE.SpotLight(0xfff4d6, 18, 18, Math.PI / 4.2, 0.6, 1.4);
     headLightSpot.position.set(-1.3, 0.9, -1.35);
     headLightSpot.target.position.set(2.8, 0, -2.5);
     scene.add(headLightSpot);
     scene.add(headLightSpot.target);
 
-    // Blinking hazard amber point light
     const hazardPoint = new THREE.PointLight(0xff8c00, 3.2, 7.5);
     hazardPoint.position.set(-1.5, 1.0, -0.5);
     scene.add(hazardPoint);
@@ -109,7 +142,6 @@ export default function Scene3DViewport({
     road.receiveShadow = true;
     scene.add(road);
 
-    // Sidewalks
     const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x2d3546, roughness: 0.92 });
     const sidewalkBack = new THREE.Mesh(new THREE.BoxGeometry(36, 0.22, 6), sidewalkMat);
     sidewalkBack.position.set(0, 0.11, -7.8);
@@ -121,16 +153,15 @@ export default function Scene3DViewport({
     sidewalkFront.receiveShadow = true;
     scene.add(sidewalkFront);
 
-    // Dashed road lane markings
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xdbe3f0 });
+    const dashGeo = new THREE.PlaneGeometry(1.6, 0.14);
     for (let x = -14; x <= 14; x += 3.2) {
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.14), lineMat);
+      const dash = new THREE.Mesh(dashGeo, lineMat);
       dash.rotation.x = -Math.PI / 2;
       dash.position.set(x, 0.015, 0);
       scene.add(dash);
     }
 
-    // Streetlamp pole
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 });
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 7.8, 12), poleMat);
     pole.position.set(-5.2, 3.9, -5.2);
@@ -147,7 +178,6 @@ export default function Scene3DViewport({
     lampBulb.position.set(-4.35, 7.58, -4.2);
     scene.add(lampBulb);
 
-    // Background urban clinic/building (where AED runner goes!)
     const building = new THREE.Mesh(
       new THREE.BoxGeometry(7.5, 4.6, 3.4),
       new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.85 })
@@ -155,7 +185,6 @@ export default function Scene3DViewport({
     building.position.set(5.6, 2.3, -8.5);
     scene.add(building);
 
-    // Lit AED Green Sign on Building
     const aedSign = new THREE.Mesh(
       new THREE.BoxGeometry(1.4, 0.65, 0.12),
       new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.75 })
@@ -163,7 +192,7 @@ export default function Scene3DViewport({
     aedSign.position.set(4.6, 2.5, -6.75);
     scene.add(aedSign);
 
-    // 4. Crashed Vehicle (Detailed Low-Poly Stylized Sedan)
+    // 4. Crashed Vehicle
     const carGroup = new THREE.Group();
     carGroup.position.set(-2.9, 0, -1.75);
     carGroup.rotation.y = 0.24;
@@ -188,33 +217,31 @@ export default function Scene3DViewport({
     roof.position.set(-0.22, 1.58, 0);
     carGroup.add(roof);
 
-    // Open passenger/driver door angled outward near victim
     const openDoor = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.66, 0.1), carBodyMat);
     openDoor.position.set(0.45, 0.72, 1.32);
     openDoor.rotation.y = -0.82;
     openDoor.castShadow = true;
     carGroup.add(openDoor);
 
-    // Wheels
-    const wheelOffsets = [
+    const tireGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.24, 18);
+    const rimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.26, 12);
+    [
       [-1.25, 0.35, 0.92],
       [1.25, 0.35, 0.92],
       [-1.25, 0.35, -0.92],
       [1.25, 0.35, -0.92],
-    ];
-    wheelOffsets.forEach(([wx, wy, wz]) => {
-      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 18), tireMat);
+    ].forEach(([wx, wy, wz]) => {
+      const tire = new THREE.Mesh(tireGeo, tireMat);
       tire.rotation.x = Math.PI / 2;
       tire.position.set(wx, wy, wz);
       tire.castShadow = true;
       carGroup.add(tire);
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 12), rimMat);
+      const rim = new THREE.Mesh(rimGeo, rimMat);
       rim.rotation.x = Math.PI / 2;
       rim.position.set(wx, wy, wz);
       carGroup.add(rim);
     });
 
-    // Headlights & Blinking Hazard Lights
     const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
     const hazardMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
@@ -234,7 +261,7 @@ export default function Scene3DViewport({
     });
     scene.add(carGroup);
 
-    // Scattered shattered glass shards near casualty
+    // Scattered shattered glass shards
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0xbfe9ff,
       metalness: 0.4,
@@ -253,7 +280,7 @@ export default function Scene3DViewport({
       scene.add(shard);
     }
 
-    // 5. Primary Casualty — Realistic Anatomically Sculpted Male / Female 3D Human Body
+    // 5. Primary Casualty — Realistic Sculpted Male / Female 3D Human Body
     const isFemale = gender === 'female';
     const casualtyGroup = new THREE.Group();
     casualtyGroup.position.set(0.25, 0, 1.05);
@@ -264,7 +291,6 @@ export default function Scene3DViewport({
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
     const hairMat = new THREE.MeshStandardMaterial({ color: isFemale ? 0x4a2c1a : 0x261d17, roughness: 0.85 });
 
-    // Sculpted Upper Thorax / Ribcage (broader shoulders for male, anatomical waist & bust contour for female)
     const torso = new THREE.Group();
     torso.position.set(0, 0.17, -0.05);
 
@@ -278,7 +304,6 @@ export default function Scene3DViewport({
     upperChest.castShadow = true;
     torso.add(upperChest);
 
-    // Sculpted Waist & Pelvis (wider anatomical pelvic flare for female)
     const pelvis = new THREE.Mesh(
       new THREE.CylinderGeometry(isFemale ? 0.18 : 0.21, isFemale ? 0.26 : 0.23, 0.36, 18),
       pantsMat
@@ -290,7 +315,6 @@ export default function Scene3DViewport({
     torso.add(pelvis);
 
     if (isFemale) {
-      // Subtle anatomical thorax contour for female torso
       [-0.1, 0.1].forEach((bx) => {
         const bust = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), shirtMat);
         bust.scale.set(1.0, 0.75, 1.05);
@@ -300,8 +324,10 @@ export default function Scene3DViewport({
     }
     casualtyGroup.add(torso);
 
-    // Neck & Sculpted Head with Jaw/Nose/Hair tailored to Male vs Female
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(isFemale ? 0.068 : 0.085, isFemale ? 0.075 : 0.095, 0.16, 14), skinMat);
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(isFemale ? 0.068 : 0.085, isFemale ? 0.075 : 0.095, 0.16, 14),
+      skinMat
+    );
     neck.rotation.x = Math.PI / 2;
     neck.position.set(0, 0.17, -0.49);
     casualtyGroup.add(neck);
@@ -312,7 +338,10 @@ export default function Scene3DViewport({
     head.castShadow = true;
     casualtyGroup.add(head);
 
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(isFemale ? 0.186 : 0.196, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
+    const hairCap = new THREE.Mesh(
+      new THREE.SphereGeometry(isFemale ? 0.186 : 0.196, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      hairMat
+    );
     hairCap.position.set(0, 0.22, -0.71);
     hairCap.rotation.x = -Math.PI * 0.45;
     casualtyGroup.add(hairCap);
@@ -324,47 +353,49 @@ export default function Scene3DViewport({
       casualtyGroup.add(longHair);
     }
 
-    // Articulated Thighs, Knees, Calves & Feet
+    // Separate articulated Left & Right Leg Pivots (supports BOTH single-leg elevation AND dual-leg shock position!)
     const hipSpread = isFemale ? 0.175 : 0.16;
     const isLegInjury = bodyRegionId === 'thigh' || bodyRegionId === 'lowerLeg';
-    const injuredLimbPivot = new THREE.Group();
+    const isCentralInjury = bodyRegionId === 'neck' || bodyRegionId === 'chest' || bodyRegionId === 'abdomen';
 
-    [-hipSpread, hipSpread].forEach((lx) => {
-      const isRightLeg = lx > 0;
-      const legGrp = new THREE.Group();
-      legGrp.position.set(lx, 0.14, 0.4);
+    function createLegPivot(lx) {
+      const legPivot = new THREE.Group();
+      legPivot.position.set(lx, 0.14, 0.4);
+
       const thigh = new THREE.Mesh(new THREE.CylinderGeometry(isFemale ? 0.115 : 0.12, 0.09, 0.54, 14), pantsMat);
       thigh.rotation.x = Math.PI / 2;
       thigh.position.set(0, 0, 0.26);
       thigh.castShadow = true;
+
       const knee = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
       knee.position.set(0, 0, 0.54);
+
       const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.062, 0.52, 14), skinMat);
       calf.rotation.x = Math.PI / 2;
       calf.position.set(0, -0.01, 0.8);
       calf.castShadow = true;
+
       const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.18, 0.09), skinMat);
       foot.position.set(0, 0.04, 1.07);
-      legGrp.add(thigh, knee, calf, foot);
-      if (isRightLeg && isLegInjury) {
-        injuredLimbPivot.position.copy(legGrp.position);
-        legGrp.position.set(0, 0, 0);
-        injuredLimbPivot.add(legGrp);
-        casualtyGroup.add(injuredLimbPivot);
-      } else {
-        casualtyGroup.add(legGrp);
-      }
-    });
 
-    // Left resting arm (articulated)
+      legPivot.add(thigh, knee, calf, foot);
+      casualtyGroup.add(legPivot);
+      return legPivot;
+    }
+
+    const leftLegPivot = createLegPivot(-hipSpread);
+    const rightLegPivot = createLegPivot(hipSpread);
+
+    // Left resting arm
     const shOff = isFemale ? 0.29 : 0.35;
     const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.056, 0.78, 12), skinMat);
     leftArm.rotation.z = Math.PI / 2.25;
     leftArm.position.set(-shOff - 0.24, 0.12, -0.14);
     casualtyGroup.add(leftArm);
 
-    // Right arm (extended outward — injured limb when arm/forearm selected!)
-    const rightArmGrp = new THREE.Group();
+    // Right arm pivot (elevates ONLY for arm/forearm injuries — NEVER for central injuries!)
+    const rightArmPivot = new THREE.Group();
+    rightArmPivot.position.set(shOff, 0.16, -0.24);
     const upperA = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.068, 0.42, 12), skinMat);
     upperA.rotation.z = -Math.PI / 2;
     upperA.position.set(0.21, 0, 0.04);
@@ -374,19 +405,10 @@ export default function Scene3DViewport({
     forearmA.rotation.y = -0.24;
     const handA = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.09), skinMat);
     handA.position.set(0.86, 0, 0.21);
-    rightArmGrp.add(upperA, forearmA, handA);
+    rightArmPivot.add(upperA, forearmA, handA);
+    casualtyGroup.add(rightArmPivot);
 
-    if (!isLegInjury) {
-      injuredLimbPivot.position.set(shOff, 0.16, -0.24);
-      injuredLimbPivot.add(rightArmGrp);
-      casualtyGroup.add(injuredLimbPivot);
-    } else {
-      rightArmGrp.position.set(shOff, 0.16, -0.24);
-      casualtyGroup.add(rightArmGrp);
-    }
-
-    // Visible 3D Wound, Gauze & CAT positioned dynamically on the chosen Body Region!
-    const isCentralInjury = bodyRegionId === 'neck' || bodyRegionId === 'chest' || bodyRegionId === 'abdomen';
+    // Visible 3D Wound, Gauze, CAT, Chest Seal, Impaled Rod & Splint positioned dynamically!
     const woundPos =
       bodyRegionId === 'thigh'
         ? [0, 0.11, 0.3]
@@ -397,7 +419,7 @@ export default function Scene3DViewport({
         : bodyRegionId === 'neck'
         ? [0.06, 0.24, -0.49]
         : bodyRegionId === 'chest'
-        ? [0.1, 0.3, -0.22]
+        ? [0.1, 0.31, -0.22]
         : bodyRegionId === 'abdomen'
         ? [0.02, 0.28, 0.08]
         : [0.56, 0.07, 0.13];
@@ -411,12 +433,14 @@ export default function Scene3DViewport({
         ? [0.1, 0, 0.02]
         : [0.34, 0, 0.08];
 
-    const woundParent = isCentralInjury ? casualtyGroup : injuredLimbPivot;
+    const woundParent = isCentralInjury ? casualtyGroup : isLegInjury ? rightLegPivot : rightArmPivot;
 
-    const woundMark = new THREE.Mesh(
-      new THREE.BoxGeometry(0.17, 0.04, 0.09),
-      new THREE.MeshStandardMaterial({ color: 0xb91c1c, emissive: 0x7f1d1d, emissiveIntensity: 0.48 })
-    );
+    const woundMarkMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.48,
+    });
+    const woundMark = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.09), woundMarkMat);
     woundMark.position.set(...woundPos);
     woundParent.add(woundMark);
 
@@ -428,6 +452,80 @@ export default function Scene3DViewport({
     gauze3D.visible = false;
     woundParent.add(gauze3D);
 
+    // 3-Sided Vented Chest Seal Patch Mesh
+    const chestSeal3D = new THREE.Group();
+    chestSeal3D.position.set(0.1, 0.325, -0.22);
+    const sealPatch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.014, 0.22),
+      new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.25,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.25,
+      })
+    );
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+    const tapeTop = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.018, 0.032), tapeMat);
+    tapeTop.position.set(0, 0.002, -0.1);
+    const tapeRight = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.018, 0.23), tapeMat);
+    tapeRight.position.set(0.1, 0.002, 0);
+    const tapeBot = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.018, 0.032), tapeMat);
+    tapeBot.position.set(0, 0.002, 0.1);
+    // 4th side left OPEN for 1-way flutter valve + central vent dome
+    const ventDome = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.044, 0.024, 14),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.25, roughness: 0.3 })
+    );
+    ventDome.position.set(0, 0.016, 0);
+    chestSeal3D.add(sealPatch, tapeTop, tapeRight, tapeBot, ventDome);
+    chestSeal3D.visible = false;
+    casualtyGroup.add(chestSeal3D);
+
+    // Impaled Metal Rod Mesh + Stabilization Gauze Bolsters
+    const impaledRodGroup = new THREE.Group();
+    impaledRodGroup.position.set(0.1, 0.31, -0.22);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.88, roughness: 0.26 });
+    const rodMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.56, 12), steelMat);
+    rodMesh.position.set(0.04, 0.22, -0.02);
+    rodMesh.rotation.z = -0.28;
+    rodMesh.rotation.x = 0.16;
+    rodMesh.castShadow = true;
+    const bloodCollar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.045, 0.016, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.3 })
+    );
+    bloodCollar.rotation.x = Math.PI / 2;
+    bloodCollar.position.set(0, 0.015, 0);
+    impaledRodGroup.add(rodMesh, bloodCollar);
+
+    // Flanking rolled gauze bolsters when stabilized
+    const impaledBolsters = new THREE.Group();
+    const bolsterMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+    [-0.08, 0.08].forEach((bx) => {
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.18, 12), bolsterMat);
+      roll.rotation.x = Math.PI / 2;
+      roll.position.set(bx, 0.042, 0);
+      impaledBolsters.add(roll);
+    });
+    impaledBolsters.visible = false;
+    impaledRodGroup.add(impaledBolsters);
+    impaledRodGroup.visible = false;
+    casualtyGroup.add(impaledRodGroup);
+
+    // Padded Orthopedic Splint on limb
+    const splint3D = new THREE.Group();
+    const splintMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55 });
+    const splintBar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.08, 0.64), splintMat);
+    splintBar.position.set(0.13, 0.02, 0.42);
+    const splintBar2 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.08, 0.64), splintMat);
+    splintBar2.position.set(-0.13, 0.02, 0.42);
+    splint3D.add(splintBar, splintBar2);
+    splint3D.visible = false;
+    if (isLegInjury) rightLegPivot.add(splint3D);
+
+    // CAT Tourniquet Mesh (limbs only)
     const cat3D = new THREE.Mesh(
       new THREE.CylinderGeometry(isLegInjury ? 0.125 : 0.092, isLegInjury ? 0.125 : 0.092, 0.11, 14),
       new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6 })
@@ -436,12 +534,44 @@ export default function Scene3DViewport({
     else cat3D.rotation.z = Math.PI / 2;
     cat3D.position.set(...catPos);
     cat3D.visible = false;
-    if (!isCentralInjury) injuredLimbPivot.add(cat3D);
+    if (!isCentralInjury) (isLegInjury ? rightLegPivot : rightArmPivot).add(cat3D);
 
-    const injuredArmPivot = injuredLimbPivot;
+    // Gleaming Gold/Silver Thermal Mylar Blanket draped over casualty's torso & legs!
+    const thermalBlanketGroup = new THREE.Group();
+    const goldFoilMat = new THREE.MeshStandardMaterial({
+      color: 0xf5c542,
+      emissive: 0x713f12,
+      emissiveIntensity: 0.22,
+      metalness: 0.88,
+      roughness: 0.18,
+      side: THREE.DoubleSide,
+    });
+    const silverFoilMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.92,
+      roughness: 0.15,
+      side: THREE.DoubleSide,
+    });
+    // Draped arched blanket shell covering torso & legs
+    const blanketDrape = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.38, 0.42, 1.38, 16, 1, true, -Math.PI * 0.46, Math.PI * 0.92),
+      goldFoilMat
+    );
+    blanketDrape.rotation.x = Math.PI / 2;
+    blanketDrape.scale.set(1.06, 1.0, 0.52);
+    blanketDrape.position.set(0, 0.16, 0.42);
+    blanketDrape.castShadow = true;
+
+    // Folded gleaming silver top collar edge across chest
+    const silverTrim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.025, 0.11), silverFoilMat);
+    silverTrim.position.set(0, 0.34, -0.24);
+    thermalBlanketGroup.add(blanketDrape, silverTrim);
+    thermalBlanketGroup.visible = false;
+    casualtyGroup.add(thermalBlanketGroup);
+
     scene.add(casualtyGroup);
 
-    // Dynamic 3D Glossy Blood Pool expanding in real time beneath injured region!
+    // Dynamic 3D Glossy Blood Pool beneath injured region
     const bloodPoolMat = new THREE.MeshStandardMaterial({
       color: 0x9b0a18,
       emissive: 0x380308,
@@ -461,16 +591,17 @@ export default function Scene3DViewport({
     bloodPool.scale.set(0.28, 0.24, 1);
     scene.add(bloodPool);
 
-    // 6. Deployable Scene Security Props (Warning Triangle & Traffic Cones - revealed by Bystander 3)
+    // 6. Deployable Scene Security Props
     const securityGroup = new THREE.Group();
     securityGroup.visible = false;
     const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x7c2d12, emissiveIntensity: 0.35 });
+    const coneGeo = new THREE.ConeGeometry(0.22, 0.62, 12);
     [
       [3.8, 0, 2.7],
       [4.9, 0, 0.7],
       [4.2, 0, -1.5],
     ].forEach(([cx, cy, cz]) => {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.62, 12), coneMat);
+      const cone = new THREE.Mesh(coneGeo, coneMat);
       cone.position.set(cx, 0.31, cz);
       cone.castShadow = true;
       securityGroup.add(cone);
@@ -483,21 +614,16 @@ export default function Scene3DViewport({
     securityGroup.add(triMesh);
     scene.add(securityGroup);
 
-    // 7. 3D AED Kit Prop (carried & placed by Bystander 2!)
+    // 7. 3D AED Kit Prop
     const aedKit = new THREE.Group();
     const aedBody = new THREE.Mesh(
       new THREE.BoxGeometry(0.36, 0.14, 0.32),
       new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.35, roughness: 0.35 })
     );
-    const aedCross = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.02, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0xdc2626 })
-    );
+    const aedCrossMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+    const aedCross = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.06), aedCrossMat);
     aedCross.position.y = 0.08;
-    const aedCross2 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.02, 0.16),
-      new THREE.MeshBasicMaterial({ color: 0xdc2626 })
-    );
+    const aedCross2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 0.16), aedCrossMat);
     aedCross2.position.y = 0.08;
     aedKit.add(aedBody, aedCross, aedCross2);
     aedKit.position.set(1.38, 0.08, 1.75);
@@ -514,38 +640,35 @@ export default function Scene3DViewport({
       const pMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
       const hMat = new THREE.MeshStandardMaterial({ color: 0xe6b595, roughness: 0.65 });
 
-      // Legs
-      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.82, 10), pMat);
+      const legGeo = new THREE.CylinderGeometry(0.095, 0.08, 0.82, 10);
+      const legL = new THREE.Mesh(legGeo, pMat);
       legL.position.set(-0.13, 0.41, 0);
       legL.castShadow = true;
-      const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.82, 10), pMat);
+      const legR = new THREE.Mesh(legGeo, pMat);
       legR.position.set(0.13, 0.41, 0);
       legR.castShadow = true;
 
-      // Body
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.66, 0.28), sMat);
       body.position.set(0, 1.12, 0);
       body.castShadow = true;
 
-      // Head
       const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), hMat);
       headMesh.position.set(0, 1.66, 0);
       headMesh.castShadow = true;
 
-      // Arms (pivoted at shoulder for animation!)
+      const armGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.6, 10);
       const armLPivot = new THREE.Group();
       armLPivot.position.set(-0.3, 1.38, 0);
-      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.6, 10), sMat);
+      const armL = new THREE.Mesh(armGeo, sMat);
       armL.position.set(0, -0.28, 0);
       armLPivot.add(armL);
 
       const armRPivot = new THREE.Group();
       armRPivot.position.set(0.3, 1.38, 0);
-      const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.6, 10), sMat);
+      const armR = new THREE.Mesh(armGeo, sMat);
       armR.position.set(0, -0.28, 0);
       armRPivot.add(armR);
 
-      // Glowing phone for Caller 101
       if (id === 'caller101') {
         const phone = new THREE.Mesh(
           new THREE.BoxGeometry(0.07, 0.14, 0.02),
@@ -555,7 +678,6 @@ export default function Scene3DViewport({
         armRPivot.add(phone);
       }
 
-      // Interactive Selection Ground Ring
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         side: THREE.DoubleSide,
@@ -566,7 +688,6 @@ export default function Scene3DViewport({
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.03;
 
-      // Invisible generous click hitbox for super reliable raycasting
       const hitBox = new THREE.Mesh(
         new THREE.CylinderGeometry(0.55, 0.55, 2.0, 10),
         new THREE.MeshBasicMaterial({ visible: false })
@@ -600,12 +721,11 @@ export default function Scene3DViewport({
       crowdController: buildBystanderMesh('crowdController', 0xd97706, { x: 3.3, z: 2.3 }),
     };
 
-    // Face casualty initially
     Object.values(bystanderActors).forEach((actor) => {
       actor.group.lookAt(casualtyGroup.position.x, 0, casualtyGroup.position.z);
     });
 
-    // 9. Smooth Orbit & Preset Camera State
+    // 9. Smooth Orbit, Pinch-to-Zoom & Canvas-Scoped Raycasting
     const camSpherical = { theta: 0.42, phi: 0.92, radius: 10.6 };
     const camTarget = new THREE.Vector3(0.4, 0.55, 0.35);
     const desiredSpherical = { ...camSpherical };
@@ -620,8 +740,12 @@ export default function Scene3DViewport({
     let isDragging = false;
     let pointerStart = { x: 0, y: 0 };
     let prevPointer = { x: 0, y: 0 };
-    let manualOrbit = false;
     let lastPresetApplied = 'overview';
+    let lastHoveredId = null;
+
+    // Multi-touch pinch-to-zoom pointer tracker
+    const activePointers = new Map();
+    let prevPinchDist = null;
 
     const raycaster = new THREE.Raycaster();
     const mouseNdc = new THREE.Vector2();
@@ -629,6 +753,16 @@ export default function Scene3DViewport({
 
     function getHitBystander(clientX, clientY) {
       const rect = renderer.domElement.getBoundingClientRect();
+      if (
+        clientX < rect.left ||
+        clientX > rect.right ||
+        clientY < rect.top ||
+        clientY > rect.bottom ||
+        rect.width <= 0 ||
+        rect.height <= 0
+      ) {
+        return null;
+      }
       mouseNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       mouseNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouseNdc, camera);
@@ -639,32 +773,77 @@ export default function Scene3DViewport({
       return null;
     }
 
-    const onPointerDown = (e) => {
-      isDragging = true;
-      pointerStart = { x: e.clientX, y: e.clientY };
-      prevPointer = { x: e.clientX, y: e.clientY };
+    const onCanvasPointerDown = (e) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 1) {
+        isDragging = true;
+        pointerStart = { x: e.clientX, y: e.clientY };
+        prevPointer = { x: e.clientX, y: e.clientY };
+        prevPinchDist = null;
+      } else if (activePointers.size === 2) {
+        isDragging = false;
+        const pts = Array.from(activePointers.values());
+        prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
     };
 
-    const onPointerMove = (e) => {
-      if (isDragging) {
-        const dx = e.clientX - prevPointer.x;
-        const dy = e.clientY - prevPointer.y;
-        prevPointer = { x: e.clientX, y: e.clientY };
-        if (Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > 4) {
-          manualOrbit = true;
-          desiredSpherical.theta -= dx * 0.007;
-          desiredSpherical.phi = Math.max(0.32, Math.min(1.38, desiredSpherical.phi - dy * 0.006));
+    // Canvas-only hover raycasting (zero global window raycasts!)
+    const onCanvasPointerMove = (e) => {
+      if (isDragging || activePointers.size >= 2) return;
+      const hitId = getHitBystander(e.clientX, e.clientY);
+      if (hitId !== lastHoveredId) {
+        lastHoveredId = hitId;
+        setHoveredId(hitId);
+        renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
+      }
+    };
+
+    const onCanvasPointerLeave = () => {
+      if (lastHoveredId !== null) {
+        lastHoveredId = null;
+        setHoveredId(null);
+      }
+      renderer.domElement.style.cursor = 'grab';
+    };
+
+    // Window move handles ONLY active drag or 2-finger pinch (never idle hover!)
+    const onWindowPointerMove = (e) => {
+      if (!isDragging && !activePointers.has(e.pointerId)) return;
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (prevPinchDist !== null && Math.abs(dist - prevPinchDist) > 0.5) {
+          desiredSpherical.radius = Math.max(
+            3.6,
+            Math.min(16.5, desiredSpherical.radius - (dist - prevPinchDist) * 0.025)
+          );
         }
+        prevPinchDist = dist;
         return;
       }
-      const hitId = getHitBystander(e.clientX, e.clientY);
-      setHoveredId(hitId);
-      renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
+
+      if (!isDragging) return;
+      const dx = e.clientX - prevPointer.x;
+      const dy = e.clientY - prevPointer.y;
+      prevPointer = { x: e.clientX, y: e.clientY };
+      if (Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > 4) {
+        desiredSpherical.theta -= dx * 0.007;
+        desiredSpherical.phi = Math.max(0.32, Math.min(1.38, desiredSpherical.phi - dy * 0.006));
+      }
     };
 
-    const onPointerUp = (e) => {
-      const moved = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+    // Guarded pointerup — ignores any click outside the 3D canvas!
+    const onWindowPointerUp = (e) => {
+      const wasTracked = activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) prevPinchDist = null;
+      if (!isDragging) return;
       isDragging = false;
+      if (!wasTracked) return;
+      const moved = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
       if (moved < 6) {
         const hitId = getHitBystander(e.clientX, e.clientY);
         if (hitId) {
@@ -675,16 +854,18 @@ export default function Scene3DViewport({
 
     const onWheel = (e) => {
       e.preventDefault();
-      manualOrbit = true;
       desiredSpherical.radius = Math.max(3.6, Math.min(16.5, desiredSpherical.radius + e.deltaY * 0.008));
     };
 
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    const domEl = renderer.domElement;
+    domEl.addEventListener('pointerdown', onCanvasPointerDown);
+    domEl.addEventListener('pointermove', onCanvasPointerMove);
+    domEl.addEventListener('pointerleave', onCanvasPointerLeave);
+    domEl.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerUp);
 
-    // ResizeObserver for crisp layout transitions (e.g., Expand/Collapse)
     const ro = new ResizeObserver(() => {
       const w = Math.max(260, container.clientWidth);
       const h = Math.max(180, container.clientHeight);
@@ -699,6 +880,8 @@ export default function Scene3DViewport({
     let clockTime = 0;
     let lastTs = 0;
     let labelTick = 0;
+    let lastCommittedLabels = {};
+    let lastCommittedBystKey = '';
 
     const projVec = new THREE.Vector3();
 
@@ -709,10 +892,8 @@ export default function Scene3DViewport({
       lastTs = ts;
       clockTime += dt;
 
-      // Apply camera preset change
       if (cameraTargetPresetRef.current !== lastPresetApplied) {
         lastPresetApplied = cameraTargetPresetRef.current;
-        manualOrbit = false;
         const p = PRESETS[lastPresetApplied] || PRESETS.overview;
         desiredSpherical.theta = p.theta;
         desiredSpherical.phi = p.phi;
@@ -720,7 +901,6 @@ export default function Scene3DViewport({
         desiredTarget.copy(p.target);
       }
 
-      // Smoothly damp camera
       const damp = Math.min(1, dt * 6);
       camSpherical.theta += (desiredSpherical.theta - camSpherical.theta) * damp;
       camSpherical.phi += (desiredSpherical.phi - camSpherical.phi) * damp;
@@ -739,45 +919,91 @@ export default function Scene3DViewport({
       hazardMat.emissiveIntensity = blinkOn ? 2.2 : 0.12;
       hazardPoint.intensity = blinkOn ? 3.8 : 0.3;
 
-      // Sync with live Physiology & Interventions!
       const phys = physiologyRef.current;
       const interv = interventionsRef.current;
       const byst = bystandersRef.current;
+      const sc = scenarioRef.current;
+
+      // Wound material nuance for burn / closed fracture / laceration
+      if (sc?.isBurn) {
+        woundMarkMat.color.setHex(0xea580c);
+        woundMarkMat.emissive.setHex(0x9a3412);
+      } else if (sc?.isFracture) {
+        woundMarkMat.color.setHex(0x581c87);
+        woundMarkMat.emissive.setHex(0x3b0764);
+      } else {
+        woundMarkMat.color.setHex(0xb91c1c);
+        woundMarkMat.emissive.setHex(0x7f1d1d);
+      }
 
       if (phys) {
-        // Chest breathing motion synced to live Respiratory Rate (RR)
         const breathHz = Math.max(0.15, phys.rr / 60);
         const breathScale = 1 + Math.sin(clockTime * Math.PI * 2 * breathHz) * 0.08;
         torso.scale.y = breathScale;
+        if (thermalBlanketGroup.visible) {
+          thermalBlanketGroup.scale.y = 0.96 + (breathScale - 1) * 0.45;
+        }
 
-        // Dynamic blood pool grows proportionally to bloodLostMl (0..2200 mL)
-        const poolBase = 0.24 + Math.min(1.35, (phys.bloodLostMl / 1600) * 1.25);
-        const pulseShimmer = phys.arterialRate > 0.5 ? 1 + Math.sin(phys.pulsePhase * Math.PI * 2) * 0.035 : 1;
-        bloodPool.scale.set(poolBase * pulseShimmer, poolBase * 0.85 * pulseShimmer, 1);
+        // FIXED EXTERNAL BLOOD POOL: never grow a massive external puddle on internal bleeds, closed fractures, or burns!
+        const isInternalOnly =
+          Boolean(sc?.isInternalBleed) ||
+          Boolean(sc?.isBurn) ||
+          Boolean(sc?.isFracture) ||
+          Boolean(phys.internalBleedActive && phys.arterialRate + phys.venousRate < 1.0);
 
-        // Arterial vs Venous blood pool color nuance
-        if (phys.arterialRate > phys.venousRate) {
-          bloodPoolMat.color.setHex(0xb80e1e);
-        } else if (phys.venousRate > 0.2) {
-          bloodPoolMat.color.setHex(0x630616);
+        if (isInternalOnly) {
+          const hasMinorSurfaceCut = Boolean(sc?.hasVenous || sc?.hasArterial || phys.venousRate > 0.25);
+          if (!hasMinorSurfaceCut) {
+            bloodPool.visible = false;
+          } else {
+            bloodPool.visible = true;
+            bloodPool.scale.set(0.2, 0.17, 1);
+            bloodPoolMat.color.setHex(0x630616);
+          }
+        } else {
+          bloodPool.visible = true;
+          const poolBase = 0.24 + Math.min(1.35, (phys.bloodLostMl / 1600) * 1.25);
+          const pulseShimmer = phys.arterialRate > 0.5 ? 1 + Math.sin(phys.pulsePhase * Math.PI * 2) * 0.035 : 1;
+          bloodPool.scale.set(poolBase * pulseShimmer, poolBase * 0.85 * pulseShimmer, 1);
+          if (phys.arterialRate > phys.venousRate) {
+            bloodPoolMat.color.setHex(0xb80e1e);
+          } else if (phys.venousRate > 0.2) {
+            bloodPoolMat.color.setHex(0x630616);
+          }
         }
       }
 
       if (interv) {
-        // Elevate injured limb in 3D when elevation is active!
-        const targetLift = interv.elevated ? (isLegInjury ? -0.45 : 0.52) : 0;
-        if (isLegInjury) {
-          injuredArmPivot.rotation.x += (targetLift - injuredArmPivot.rotation.x) * Math.min(1, dt * 5);
-        } else {
-          injuredArmPivot.rotation.z += (targetLift - injuredArmPivot.rotation.z) * Math.min(1, dt * 5);
-        }
-        gauze3D.visible = interv.gauzeLayers > 0 || interv.personalBandageOn;
+        // FIXED 3D ELEVATION:
+        // - Leg injury: lift right injured leg
+        // - Central injury (neck/chest/abdomen): elevate BOTH legs (shock/Trendelenburg position) — NOT right arm!
+        // - Arm injury: lift right injured arm
+        const lerpK = Math.min(1, dt * 5);
+        const targetRightLegX = interv.elevated ? (isLegInjury ? -0.45 : isCentralInjury ? -0.36 : 0) : 0;
+        const targetLeftLegX = interv.elevated && isCentralInjury ? -0.36 : 0;
+        const targetRightArmZ = interv.elevated && !isLegInjury && !isCentralInjury ? 0.52 : 0;
+
+        rightLegPivot.rotation.x += (targetRightLegX - rightLegPivot.rotation.x) * lerpK;
+        leftLegPivot.rotation.x += (targetLeftLegX - leftLegPivot.rotation.x) * lerpK;
+        rightArmPivot.rotation.z += (targetRightArmZ - rightArmPivot.rotation.z) * lerpK;
+
+        const hasImpaled = Boolean(sc?.hasImpaledObject);
+        impaledRodGroup.visible = hasImpaled;
+        impaledBolsters.visible = hasImpaled && (Boolean(interv.impaledStabilized) || interv.gauzeLayers > 0);
+
+        chestSeal3D.visible = Boolean(interv.chestSealOn);
+        thermalBlanketGroup.visible = Boolean(interv.thermalBlanketOn);
+        splint3D.visible = Boolean(interv.splintOn) && isLegInjury;
+
+        gauze3D.visible =
+          !hasImpaled &&
+          !interv.chestSealOn &&
+          (interv.gauzeLayers > 0 || interv.personalBandageOn || Boolean(interv.woundPackingOn));
         gauze3D.material.color.setHex(interv.personalBandageOn ? 0x7c8b6a : 0xf8fafc);
-        cat3D.visible = interv.catPlaced;
+        cat3D.visible = Boolean(interv.catPlaced) && !isCentralInjury;
       }
 
       // Animate 3 Interactive Bystanders
-      // 1. Caller 101
       const c101 = bystanderActors.caller101;
       if (byst.caller101) {
         c101.armRPivot.rotation.x += (-2.25 - c101.armRPivot.rotation.x) * Math.min(1, dt * 6);
@@ -788,7 +1014,6 @@ export default function Scene3DViewport({
         c101.ringMat.color.setHex(0x38bdf8);
       }
 
-      // 2. AED Runner (sprints to clinic building, retrieves AED kit, returns to casualty!)
       const aedA = bystanderActors.aedRunner;
       if (byst.aedRunner) {
         aedA.aedProgress = Math.min(1, aedA.aedProgress + dt * 0.26);
@@ -818,7 +1043,6 @@ export default function Scene3DViewport({
         aedA.ringMat.color.setHex(0x38bdf8);
       }
 
-      // 3. Crowd Controller & Scene Security
       const crowd = bystanderActors.crowdController;
       if (byst.crowdController) {
         securityGroup.visible = true;
@@ -834,7 +1058,6 @@ export default function Scene3DViewport({
         crowd.ringMat.color.setHex(0xf59e0b);
       }
 
-      // Subtle pulse on inactive bystander selection rings
       Object.values(bystanderActors).forEach((actor) => {
         const active = byst[actor.id];
         const s = active ? 1.0 : 1.0 + Math.sin(clockTime * 4) * 0.12;
@@ -843,23 +1066,36 @@ export default function Scene3DViewport({
 
       renderer.render(scene, camera);
 
-      // Update projected 2D HTML tag positions every ~100ms for silky UI without React spam
+      // Update projected 2D HTML tag positions ONLY when moved >= 2px or bystander state changed!
       labelTick += dt;
       if (labelTick >= 0.09) {
         labelTick = 0;
-        const rect = renderer.domElement.getBoundingClientRect();
+        const rect = domEl.getBoundingClientRect();
         const nextLabels = {};
+        const bystKey = `${byst.caller101 ? 1 : 0}${byst.aedRunner ? 1 : 0}${byst.crowdController ? 1 : 0}`;
+        let changed = bystKey !== lastCommittedBystKey;
+
         Object.values(bystanderActors).forEach((actor) => {
           projVec.set(actor.group.position.x, 2.18, actor.group.position.z);
           projVec.project(camera);
           if (projVec.z < 1) {
-            nextLabels[actor.id] = {
-              x: (projVec.x * 0.5 + 0.5) * rect.width,
-              y: (-projVec.y * 0.5 + 0.5) * rect.height,
-            };
+            const nx = Math.round((projVec.x * 0.5 + 0.5) * rect.width);
+            const ny = Math.round((-projVec.y * 0.5 + 0.5) * rect.height);
+            nextLabels[actor.id] = { x: nx, y: ny };
+            const prev = lastCommittedLabels[actor.id];
+            if (!prev || Math.abs(prev.x - nx) >= 2 || Math.abs(prev.y - ny) >= 2) {
+              changed = true;
+            }
+          } else if (lastCommittedLabels[actor.id]) {
+            changed = true;
           }
         });
-        setProjectedLabels(nextLabels);
+
+        if (changed) {
+          lastCommittedLabels = nextLabels;
+          lastCommittedBystKey = bystKey;
+          setProjectedLabels(nextLabels);
+        }
       }
     };
 
@@ -868,11 +1104,19 @@ export default function Scene3DViewport({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('wheel', onWheel);
+      domEl.removeEventListener('pointerdown', onCanvasPointerDown);
+      domEl.removeEventListener('pointermove', onCanvasPointerMove);
+      domEl.removeEventListener('pointerleave', onCanvasPointerLeave);
+      domEl.removeEventListener('wheel', onWheel);
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerUp);
+      // Complete GPU memory cleanup before renderer disposal!
+      disposeSceneGraph(scene);
       renderer.dispose();
+      if (domEl.parentNode === container) {
+        container.removeChild(domEl);
+      }
     };
   }, [physiologyRef, interventionsRef, gender, bodyRegionId]);
 
@@ -891,31 +1135,34 @@ export default function Scene3DViewport({
         </div>
         <div className="scene3d-header-actions">
           <button
+            type="button"
             className={`mini-chip ${cameraPreset === 'overview' ? 'on' : ''}`}
             onClick={() => setPreset('overview')}
           >
             <Camera size={12} /> זירה מלאה
           </button>
           <button
+            type="button"
             className={`mini-chip ${cameraPreset === 'casualty' ? 'on' : ''}`}
             onClick={() => setPreset('casualty')}
           >
             פצוע
           </button>
           <button
+            type="button"
             className={`mini-chip ${cameraPreset === 'bystanders' ? 'on' : ''}`}
             onClick={() => setPreset('bystanders')}
           >
             עוברי אורח
           </button>
-          <button className="mini-chip" onClick={onToggleExpand} title="הגדל/הקטן זירה תלת-ממדית">
+          <button type="button" className="mini-chip" onClick={onToggleExpand} title="הגדל/הקטן זירה תלת-ממדית">
             <RotateCcw size={12} /> {expanded ? 'תצוגה משולבת' : 'הרחב 3D'}
           </button>
         </div>
       </div>
 
-      <div className="scene3d-stage">
-        <div ref={mountRef} className="scene3d-canvas-host" />
+      <div className="scene3d-stage" style={{ touchAction: 'none' }}>
+        <div ref={mountRef} className="scene3d-canvas-host" style={{ touchAction: 'none' }} />
 
         {/* Projected 3D Interactive Floating Tags above each Bystander */}
         {BYSTANDERS_DATA.map((b) => {
@@ -940,7 +1187,7 @@ export default function Scene3DViewport({
 
         {/* Compact Bottom Legend / Quick-Activate Strip */}
         <div className="scene3d-footer-strip">
-          <span className="scene3d-hint">🖱️ גרור לסיבוב מצלמה • גלגלת לזום • לחץ על דמות להפעלה:</span>
+          <span className="scene3d-hint">🖱️ גרור לסיבוב • גלגלת/צביטה לזום • לחץ על דמות להפעלה:</span>
           <div className="scene3d-quick-pills">
             {BYSTANDERS_DATA.map((b) => {
               const active = bystanders[b.id];

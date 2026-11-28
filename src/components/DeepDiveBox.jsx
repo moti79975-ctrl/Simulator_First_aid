@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { ChevronDown, ChevronUp, Microscope, BookOpen } from 'lucide-react';
 
 /**
@@ -16,7 +16,12 @@ export default function DeepDiveBox({
   defaultOpen = false,
   compact = false,
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(Boolean(defaultOpen));
+  const contentId = useId();
+
+  useEffect(() => {
+    setOpen(Boolean(defaultOpen));
+  }, [defaultOpen, simpleText, deepText]);
 
   return (
     <div className={`deepdive-box ${compact ? 'compact' : ''} ${open ? 'open' : ''}`}>
@@ -31,17 +36,22 @@ export default function DeepDiveBox({
           className="deepdive-toggle-btn"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
+          aria-controls={contentId}
         >
-          <Microscope size={12} />
+          <Microscope size={12} aria-hidden="true" />
           <span>{open ? 'הסתר העמקה מדעית' : 'להעמקה מדעית-רפואית (איך זה עובד?)'}</span>
-          {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          {open ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
         </button>
       )}
 
       {open && deepText && (
-        <div className="deepdive-content">
+        <div id={contentId} className="deepdive-content">
           <p className="deepdive-text">
-            <BookOpen size={12} style={{ verticalAlign: 'middle', marginLeft: 5, color: '#38bdf8' }} />
+            <BookOpen
+              size={12}
+              aria-hidden="true"
+              style={{ verticalAlign: 'middle', marginLeft: 5, color: '#38bdf8' }}
+            />
             {deepText}
           </p>
           {formula && (

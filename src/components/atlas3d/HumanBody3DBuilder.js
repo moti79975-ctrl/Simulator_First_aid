@@ -636,12 +636,14 @@ function alignMeshBetween(mesh, pA, pB) {
 // Main Exported Builder
 // ---------------------------------------------------------------------------
 
-export function buildFullBody3D(gender = 'male') {
+export function buildFullBody3D(gender = 'male', options = {}) {
   const isF = gender === 'female';
+  const pregnant = Boolean(isF && options?.pregnant);
 
   // Master anthropometric dimensions (height 0.0 -> 1.76 m)
   const P = {
     isF,
+    pregnant,
     shX: isF ? 0.178 : 0.215,
     shY: isF ? 1.410 : 1.415,
     shZ: -0.012,
@@ -666,7 +668,7 @@ export function buildFullBody3D(gender = 'male') {
 
   // Root & 6 anatomical system containers
   const rootGroup = new THREE.Group();
-  rootGroup.name = `human_body_${isF ? 'female' : 'male'}`;
+  rootGroup.name = `human_body_${isF ? (pregnant ? 'female_pregnant' : 'female') : 'male'}`;
 
   const systems = {
     skin: new THREE.Group(),
@@ -703,7 +705,11 @@ export function buildFullBody3D(gender = 'male') {
     trackMat(material);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = structureId;
-    mesh.userData = { structureId, systemId };
+    mesh.userData = {
+      structureId,
+      systemId,
+      ...(opts.isArterial ? { isArterial: true } : {}),
+    };
     mesh.castShadow = opts.castShadow !== undefined ? opts.castShadow : systemId !== 'skin';
     mesh.receiveShadow = opts.receiveShadow !== undefined ? opts.receiveShadow : systemId !== 'skin';
     if (opts.renderOrder !== undefined) mesh.renderOrder = opts.renderOrder;
@@ -1000,6 +1006,159 @@ export function buildFullBody3D(gender = 'male') {
     })
   );
 
+  // Materials for newly added major organs, endocrine, lymphoid, special senses & reproductive systems
+  const esophagusMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd98468,
+      roughness: 0.38,
+      clearcoat: 0.3,
+    })
+  );
+
+  const pancreasMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xe6b450,
+      roughness: 0.46,
+      clearcoat: 0.18,
+    })
+  );
+
+  const bladderMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x22a6b3,
+      roughness: 0.3,
+      clearcoat: 0.42,
+    })
+  );
+
+  const thyroidMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x9b4dca,
+      roughness: 0.36,
+      clearcoat: 0.32,
+    })
+  );
+
+  const pituitaryMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xc084fc,
+      emissive: 0x4c1d95,
+      emissiveIntensity: 0.25,
+      roughness: 0.32,
+      clearcoat: 0.35,
+    })
+  );
+
+  const thymusMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd8a8e8,
+      roughness: 0.42,
+      clearcoat: 0.22,
+    })
+  );
+
+  const lymphMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x34d399,
+      emissive: 0x064e3b,
+      emissiveIntensity: 0.28,
+      roughness: 0.34,
+      clearcoat: 0.35,
+    })
+  );
+
+  const scleraMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xf8fafc,
+      roughness: 0.14,
+      clearcoat: 0.85,
+    })
+  );
+
+  const irisMaterial = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.35,
+      roughness: 0.24,
+    })
+  );
+
+  const pupilMaterial = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x090d16,
+      roughness: 0.1,
+    })
+  );
+
+  const tympanicMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x93c5fd,
+      roughness: 0.25,
+      clearcoat: 0.55,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const uterusMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd9468f,
+      roughness: 0.34,
+      clearcoat: 0.36,
+      transparent: pregnant,
+      opacity: pregnant ? 0.44 : 1.0,
+      depthWrite: !pregnant,
+      side: pregnant ? THREE.DoubleSide : THREE.FrontSide,
+    })
+  );
+
+  const amnioticSacMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.24,
+      roughness: 0.12,
+      clearcoat: 0.8,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    })
+  );
+
+  const fetusMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xf2ab9b,
+      roughness: 0.44,
+      clearcoat: 0.22,
+    })
+  );
+
+  const ovaryMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xf472b6,
+      roughness: 0.36,
+      clearcoat: 0.3,
+    })
+  );
+
+  const prostateMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x8b5cf6,
+      roughness: 0.38,
+      clearcoat: 0.28,
+    })
+  );
+
+  const testesMaterial = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x818cf8,
+      roughness: 0.38,
+      clearcoat: 0.28,
+    })
+  );
+
   // Animated references returned to viewport
   const animatedRefs = {
     heartGroup: null,
@@ -1009,6 +1168,7 @@ export function buildFullBody3D(gender = 'male') {
     rightLung: null,
     diaphragm: null,
     arterialMaterial,
+    coronaryMaterial,
     venousMaterial,
     nerveMaterial,
     skinMaterial,
@@ -1043,11 +1203,11 @@ export function buildFullBody3D(gender = 'male') {
       ? [
           { y: 0.785, rx: 0.135, rzF: 0.086, rzB: 0.105, zc: -0.008, glute: 0.015 },
           { y: 0.825, rx: 0.184, rzF: 0.104, rzB: 0.132, zc: -0.008, glute: 0.024 },
-          { y: 0.875, rx: 0.194, rzF: 0.108, rzB: 0.134, zc: -0.006, glute: 0.022 },
-          { y: 0.930, rx: 0.174, rzF: 0.105, rzB: 0.114, zc: -0.004, glute: 0.010 },
-          { y: 0.985, rx: 0.136, rzF: 0.098, rzB: 0.098, zc: -0.002 },
-          { y: 1.045, rx: 0.114, rzF: 0.095, rzB: 0.092, zc: 0.000 }, // Graceful tapered female waist
-          { y: 1.105, rx: 0.124, rzF: 0.102, rzB: 0.098, zc: 0.000 },
+          { y: 0.875, rx: 0.194, rzF: 0.108, rzB: 0.134, zc: -0.006, glute: 0.022, belly: 0.52 },
+          { y: 0.930, rx: 0.174, rzF: 0.105, rzB: 0.114, zc: -0.004, glute: 0.010, belly: 0.95 },
+          { y: 0.985, rx: 0.136, rzF: 0.098, rzB: 0.098, zc: -0.002, belly: 1.00 },
+          { y: 1.045, rx: 0.114, rzF: 0.095, rzB: 0.092, zc: 0.000, belly: 0.78 }, // Graceful tapered female waist
+          { y: 1.105, rx: 0.124, rzF: 0.102, rzB: 0.098, zc: 0.000, belly: 0.34 },
           { y: 1.165, rx: 0.138, rzF: 0.112, rzB: 0.106, zc: -0.002 },
           { y: 1.215, rx: 0.148, rzF: 0.116, rzB: 0.112, zc: -0.004, bust: 0.58 },
           { y: 1.260, rx: 0.155, rzF: 0.118, rzB: 0.114, zc: -0.005, bust: 1.00 },
@@ -1095,6 +1255,13 @@ export function buildFullBody3D(gender = 'male') {
           const lobeL = Math.exp(-Math.pow((sinT - 0.42) / 0.34, 2));
           const lobeR = Math.exp(-Math.pow((sinT + 0.42) / 0.34, 2));
           z -= (lobeL + lobeR) * sp.glute * Math.abs(cosT);
+        }
+
+        // Realistic >20-week gravid abdominal bulge when pregnant === true
+        if (pregnant && sp.belly && cosT > 0.05) {
+          const bellyProfile = Math.exp(-Math.pow(sinT / 0.68, 2));
+          z += bellyProfile * 0.078 * sp.belly * Math.pow(cosT, 0.65);
+          x += Math.sign(sinT) * 0.018 * sp.belly * Math.abs(sinT);
         }
 
         // Tasteful clinical anatomical bust contour for female
@@ -1424,7 +1591,7 @@ export function buildFullBody3D(gender = 'male') {
         12,
         8
       );
-      addMesh(g, scm, muscleMaterial, 'trapezius', sys);
+      addMesh(g, scm, muscleMaterial, 'sternocleidomastoid', sys);
     }
 
     // --- 2B. Deltoid (bilateral 3-headed shoulder caps) ---
@@ -1540,12 +1707,12 @@ export function buildFullBody3D(gender = 'male') {
 
     // --- 2D. Rectus Abdominis (8 sculpted blocks + pale Linea Alba + intersections) ---
     const abDepth = isF ? 0.082 : 0.096;
-    const abX = isF ? 0.028 : 0.034;
+    const abX = (isF ? 0.028 : 0.034) + (pregnant ? 0.018 : 0);
     const abBlocks = [
       { y: 1.180, h: 0.036, w: isF ? 0.025 : 0.031, z: abDepth - 0.002 },
-      { y: 1.118, h: 0.038, w: isF ? 0.025 : 0.031, z: abDepth + 0.001 },
-      { y: 1.052, h: 0.039, w: isF ? 0.024 : 0.030, z: abDepth + 0.002 },
-      { y: 0.960, h: 0.068, w: isF ? 0.021 : 0.026, z: abDepth - 0.003 },
+      { y: 1.118, h: 0.038, w: isF ? 0.025 : 0.031, z: abDepth + 0.001 + (pregnant ? 0.016 : 0) },
+      { y: 1.052, h: 0.039, w: isF ? 0.024 : 0.030, z: abDepth + 0.002 + (pregnant ? 0.048 : 0) },
+      { y: 0.960, h: 0.068, w: isF ? 0.021 : 0.026, z: abDepth - 0.003 + (pregnant ? 0.064 : 0) },
     ];
 
     for (const blk of abBlocks) {
@@ -1561,14 +1728,14 @@ export function buildFullBody3D(gender = 'male') {
     // Pale white Linea Alba central tendon strip
     const lineaAlbaCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 1.215, abDepth + 0.002),
-      new THREE.Vector3(0, 1.090, abDepth + 0.007),
-      new THREE.Vector3(0, 0.960, abDepth + 0.003),
-      new THREE.Vector3(0, 0.855, abDepth - 0.014),
+      new THREE.Vector3(0, 1.090, abDepth + 0.007 + (pregnant ? 0.034 : 0)),
+      new THREE.Vector3(0, 0.960, abDepth + 0.003 + (pregnant ? 0.068 : 0)),
+      new THREE.Vector3(0, 0.855, abDepth - 0.014 + (pregnant ? 0.026 : 0)),
     ]);
     const lineaAlbaGeo = createModulatedTubeGeometry(
       lineaAlbaCurve,
       20,
-      () => 0.0065,
+      () => (pregnant ? 0.011 : 0.0065),
       8,
       1.2,
       0.45,
@@ -1578,23 +1745,24 @@ export function buildFullBody3D(gender = 'male') {
 
     // 3 horizontal pale tendinous intersections
     for (const iy of [1.148, 1.084, 1.018]) {
+      const pregZ = pregnant ? (iy < 1.05 ? 0.058 : iy < 1.1 ? 0.036 : 0.01) : 0;
       const bandCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-abX * 1.85, iy, abDepth - 0.004),
-        new THREE.Vector3(0, iy, abDepth + 0.006),
-        new THREE.Vector3(abX * 1.85, iy, abDepth - 0.004),
+        new THREE.Vector3(-abX * 1.85, iy, abDepth - 0.004 + pregZ * 0.65),
+        new THREE.Vector3(0, iy, abDepth + 0.006 + pregZ),
+        new THREE.Vector3(abX * 1.85, iy, abDepth - 0.004 + pregZ * 0.65),
       ]);
       const bandGeo = createModulatedTubeGeometry(bandCurve, 12, () => 0.0042, 6, 1.0, 0.6, true);
       addMesh(g, bandGeo, fasciaMaterial, 'rectus_abdominis', sys);
     }
 
-    // --- 2E. Obliques (bilateral flank muscles + lateral rib serratus bands) ---
+    // --- 2E. Obliques (bilateral flank muscles) & Latissimus Dorsi (back sweep) ---
     for (const side of [-1, 1]) {
       const flankX = isF ? 0.104 : 0.128;
       const oblAnt = createMuscleBellyGeometry(
         [
           new THREE.Vector3(side * (flankX + 0.006), 1.155, 0.025),
-          new THREE.Vector3(side * (flankX - 0.008), 1.045, 0.042),
-          new THREE.Vector3(side * (flankX - 0.002), 0.925, 0.048),
+          new THREE.Vector3(side * (flankX - 0.008 + (pregnant ? 0.018 : 0)), 1.045, 0.042 + (pregnant ? 0.016 : 0)),
+          new THREE.Vector3(side * (flankX - 0.002 + (pregnant ? 0.014 : 0)), 0.925, 0.048 + (pregnant ? 0.014 : 0)),
         ],
         0.026 * mScale,
         0.55,
@@ -1607,7 +1775,7 @@ export function buildFullBody3D(gender = 'male') {
       const oblLat = createMuscleBellyGeometry(
         [
           new THREE.Vector3(side * (flankX + 0.014), 1.175, -0.028),
-          new THREE.Vector3(side * (flankX - 0.002), 1.055, -0.015),
+          new THREE.Vector3(side * (flankX - 0.002 + (pregnant ? 0.014 : 0)), 1.055, -0.015),
           new THREE.Vector3(side * (P.pelW - 0.015), 0.940, -0.005),
         ],
         0.025 * mScale,
@@ -1631,10 +1799,10 @@ export function buildFullBody3D(gender = 'male') {
         18,
         10
       );
-      addMesh(g, latDorsi, muscleDeepMaterial, 'obliques', sys);
+      addMesh(g, latDorsi, muscleDeepMaterial, 'latissimus_dorsi', sys);
     }
 
-    // --- 2F. Biceps (bilateral upper arm: biceps brachii + posterior triceps heads) ---
+    // --- 2F. Biceps & Triceps (bilateral upper arm) ---
     for (const side of [-1, 1]) {
       const shPt = new THREE.Vector3(side * P.shX, P.shY - 0.02, P.shZ);
       const elPt = new THREE.Vector3(side * P.elbowX, P.elbowY + 0.01, P.elbowZ);
@@ -1673,10 +1841,10 @@ export function buildFullBody3D(gender = 'male') {
         12,
         0.42
       );
-      addMesh(g, tricepsGeo, muscleDeepMaterial, 'biceps', sys);
+      addMesh(g, tricepsGeo, muscleDeepMaterial, 'triceps', sys);
     }
 
-    // --- 2G. Forearm Flexors (anterior flexors + lateral brachioradialis + posterior extensors) ---
+    // --- 2G. Forearm Flexors & Forearm Extensors / Brachioradialis ---
     for (const side of [-1, 1]) {
       const elPt = new THREE.Vector3(side * P.elbowX, P.elbowY, P.elbowZ);
       const wrPt = new THREE.Vector3(side * P.wristX, P.wristY, P.wristZ);
@@ -1715,7 +1883,7 @@ export function buildFullBody3D(gender = 'male') {
         10,
         0.32
       );
-      addMesh(g, brachioGeo, muscleDeepMaterial, 'forearm_flexors', sys);
+      addMesh(g, brachioGeo, muscleDeepMaterial, 'forearm_extensors', sys);
 
       const extMid = new THREE.Vector3().lerpVectors(elPt, wrPt, 0.36);
       extMid.z -= 0.014;
@@ -1732,7 +1900,7 @@ export function buildFullBody3D(gender = 'male') {
         10,
         0.34
       );
-      addMesh(g, extGeo, muscleDeepMaterial, 'forearm_flexors', sys);
+      addMesh(g, extGeo, muscleDeepMaterial, 'forearm_extensors', sys);
     }
 
     // --- 2H. Quadriceps (rectus femoris, vastus lateralis, vastus medialis + hamstrings/gluteals) ---
@@ -1803,18 +1971,18 @@ export function buildFullBody3D(gender = 'male') {
         12,
         0.45
       );
-      addMesh(g, hamGeo, muscleDeepMaterial, 'quadriceps', sys);
+      addMesh(g, hamGeo, muscleDeepMaterial, 'hamstrings', sys);
 
       // Gluteus Maximus muscular contour posteriorly
       const glutGeo = new THREE.SphereGeometry(0.068 * (isF ? 1.04 : 0.95), 16, 14);
       glutGeo.scale(1.08, 1.18, 0.68);
-      addMesh(g, glutGeo, muscleMaterial, 'quadriceps', sys, {
+      addMesh(g, glutGeo, muscleMaterial, 'gluteus_maximus', sys, {
         position: [side * (P.hipX - 0.012), 0.865, -0.072],
         rotation: [0.12, side * -0.18, 0],
       });
     }
 
-    // --- 2I. Gastrocnemius (bilateral medial & lateral calf heads + Achilles tendon + tibialis) ---
+    // --- 2I. Gastrocnemius, Achilles Tendon & Tibialis Anterior ---
     for (const side of [-1, 1]) {
       const kx = side * P.kneeX;
       const ax = side * P.ankleX;
@@ -1867,7 +2035,7 @@ export function buildFullBody3D(gender = 'male') {
         0.72,
         true
       );
-      addMesh(g, achillesGeo, fasciaMaterial, 'gastrocnemius', sys);
+      addMesh(g, achillesGeo, fasciaMaterial, 'achilles_tendon', sys);
 
       // Anterior Tibialis lateral shin belly
       const tibAntGeo = createMuscleBellyGeometry(
@@ -1883,7 +2051,68 @@ export function buildFullBody3D(gender = 'male') {
         10,
         0.36
       );
-      addMesh(g, tibAntGeo, muscleDeepMaterial, 'gastrocnemius', sys);
+      addMesh(g, tibAntGeo, muscleDeepMaterial, 'tibialis_anterior', sys);
+    }
+
+    // --- 2J. Intercostal Muscles (striated bands between ribs 2–8) ---
+    const sternZInter = isF ? 0.088 : 0.098;
+    const intercostalBands = [
+      { yBack: 1.380, yFront: 1.364, w: 0.80 },
+      { yBack: 1.354, yFront: 1.335, w: 0.91 },
+      { yBack: 1.328, yFront: 1.305, w: 0.97 },
+      { yBack: 1.300, yFront: 1.276, w: 0.99 },
+      { yBack: 1.272, yFront: 1.248, w: 0.98 },
+      { yBack: 1.244, yFront: 1.224, w: 0.94 },
+    ];
+    for (const ic of intercostalBands) {
+      const latW = P.ribW * ic.w;
+      for (const side of [-1, 1]) {
+        const icCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * latW * 0.52, ic.yBack - 0.008, -0.092),
+          new THREE.Vector3(side * (latW - 0.002), (ic.yBack + ic.yFront) * 0.5 - 0.016, -0.014),
+          new THREE.Vector3(side * latW * 0.72, ic.yFront - 0.014, sternZInter - 0.018),
+        ]);
+        const icGeo = createModulatedTubeGeometry(icCurve, 14, () => 0.0072, 6, 0.38, 1.45, true);
+        addMesh(g, icGeo, muscleDeepMaterial, 'intercostals', sys);
+      }
+    }
+
+    // --- 2K. Iliopsoas (deep retroperitoneal lumbar-to-femur hip flexors) ---
+    for (const side of [-1, 1]) {
+      const psoasGeo = createMuscleBellyGeometry(
+        [
+          new THREE.Vector3(side * 0.026, 1.070, -0.046),
+          new THREE.Vector3(side * (isF ? 0.056 : 0.052), 0.960, -0.028),
+          new THREE.Vector3(side * (P.hipX - 0.018), 0.855, 0.014),
+          new THREE.Vector3(side * (P.hipX + 0.008), 0.790, 0.008),
+        ],
+        0.018 * mScale,
+        1.05,
+        0.82,
+        16,
+        10,
+        0.48
+      );
+      addMesh(g, psoasGeo, muscleDeepMaterial, 'psoas_iliopsoas', sys);
+    }
+
+    // --- 2L. Erector Spinae (paired longitudinal paraspinal columns flanking spinous processes) ---
+    for (const side of [-1, 1]) {
+      const erectorGeo = createMuscleBellyGeometry(
+        [
+          new THREE.Vector3(side * 0.028, 1.385, -0.090),
+          new THREE.Vector3(side * 0.032, 1.245, -0.102),
+          new THREE.Vector3(side * 0.030, 1.065, -0.078),
+          new THREE.Vector3(side * 0.024, 0.890, -0.088),
+        ],
+        0.019 * mScale,
+        1.0,
+        0.72,
+        20,
+        10,
+        0.55
+      );
+      addMesh(g, erectorGeo, muscleMaterial, 'erector_spinae', sys);
     }
   })();
 
@@ -1909,7 +2138,7 @@ export function buildFullBody3D(gender = 'male') {
     // Frontal brow & upper facial block (maxilla)
     const faceGeo = new THREE.CylinderGeometry(0.056, 0.044, 0.082, 20);
     faceGeo.scale(isF ? 0.92 : 0.98, 1.0, 0.85);
-    addMesh(skullGroup, faceGeo, boneMaterial, 'skull', sys, {
+    addMesh(skullGroup, faceGeo, boneMaterial, 'facial_bones_mandible', sys, {
       position: [0, -0.036, 0.034],
     });
 
@@ -1924,7 +2153,7 @@ export function buildFullBody3D(gender = 'male') {
 
       // Raised orbital rim ring
       const rimGeo = new THREE.TorusGeometry(0.018, 0.0036, 8, 18);
-      addMesh(skullGroup, rimGeo, boneMaterial, 'skull', sys, {
+      addMesh(skullGroup, rimGeo, boneMaterial, 'facial_bones_mandible', sys, {
         position: [side * 0.026, -0.014, 0.071],
         rotation: [0.08, side * 0.22, 0],
       });
@@ -1936,7 +2165,7 @@ export function buildFullBody3D(gender = 'male') {
         new THREE.Vector3(side * (isF ? 0.058 : 0.062), -0.026, -0.006),
       ]);
       const zygoGeo = new THREE.TubeGeometry(zygoCurve, 12, 0.0055, 8, false);
-      addMesh(skullGroup, zygoGeo, boneMaterial, 'skull', sys);
+      addMesh(skullGroup, zygoGeo, boneMaterial, 'facial_bones_mandible', sys);
     }
 
     // Nasal piriform recess + nasal bridge bone
@@ -1947,7 +2176,7 @@ export function buildFullBody3D(gender = 'male') {
     });
 
     const nasalBridgeGeo = new THREE.BoxGeometry(0.011, 0.022, 0.012);
-    addMesh(skullGroup, nasalBridgeGeo, boneMaterial, 'skull', sys, {
+    addMesh(skullGroup, nasalBridgeGeo, boneMaterial, 'facial_bones_mandible', sys, {
       position: [0, -0.016, 0.078],
       rotation: [-0.28, 0, 0],
     });
@@ -1972,7 +2201,7 @@ export function buildFullBody3D(gender = 'male') {
       1.32,
       true
     );
-    addMesh(skullGroup, jawGeo, boneMaterial, 'skull', sys);
+    addMesh(skullGroup, jawGeo, boneMaterial, 'facial_bones_mandible', sys);
 
     // Subtle upper & lower dental arches
     const teethCurve = new THREE.CatmullRomCurve3([
@@ -1983,14 +2212,17 @@ export function buildFullBody3D(gender = 'male') {
       new THREE.Vector3(0.026, -0.072, 0.044),
     ]);
     const teethGeo = new THREE.TubeGeometry(teethCurve, 14, 0.0048, 8, false);
-    addMesh(skullGroup, teethGeo, boneMaterial, 'skull', sys);
+    addMesh(skullGroup, teethGeo, boneMaterial, 'facial_bones_mandible', sys);
 
-    // --- 3B. Spine (22 stacked individual vertebrae + intervertebral discs along S-curve) ---
-    const numVertebrae = 22;
+    // --- 3B. Spine (24 true presacral vertebrae: 7C + 12T + 5L + aligned intervertebral discs) ---
+    const numVertebrae = 24;
     for (let i = 0; i < numVertebrae; i++) {
-      const t = i / (numVertebrae - 1); // 0 = C2 (top), 1 = L5 (bottom)
-      const pt = spineCurve.getPointAt(t * 0.92);
-      const tan = spineCurve.getTangentAt(t * 0.92).normalize();
+      const t = i / (numVertebrae - 1); // 0 = C1 (top), 1 = L5 (bottom)
+      const spineSegId =
+        i < 7 ? 'cervical_spine' : i < 19 ? 'thoracic_spine' : 'lumbar_spine';
+      const uCurve = t * 0.94;
+      const pt = spineCurve.getPointAt(uCurve);
+      const tan = spineCurve.getTangentAt(uCurve).normalize();
       const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), tan);
 
       const vertGroup = new THREE.Group();
@@ -1999,36 +2231,38 @@ export function buildFullBody3D(gender = 'male') {
       g.add(vertGroup);
 
       // Vertebral body smoothly enlarges from cervical (top) -> lumbar (bottom)
-      const bodyR = THREE.MathUtils.lerp(0.013, 0.023, t);
-      const bodyH = THREE.MathUtils.lerp(0.013, 0.022, t);
+      const bodyR = THREE.MathUtils.lerp(0.0125, 0.023, t);
+      const bodyH = THREE.MathUtils.lerp(0.012, 0.021, t);
       const bodyGeo = new THREE.CylinderGeometry(bodyR, bodyR * 1.04, bodyH, 12);
       bodyGeo.scale(1.15, 1.0, 0.92);
-      addMesh(vertGroup, bodyGeo, boneMaterial, 'spine', sys);
+      addMesh(vertGroup, bodyGeo, boneMaterial, spineSegId, sys);
 
       // Posterior spinous process (angled slightly inferiorly in thoracic region)
-      const spinousLen = THREE.MathUtils.lerp(0.020, 0.028, Math.sin(t * Math.PI));
+      const spinousLen = THREE.MathUtils.lerp(0.019, 0.028, Math.sin(t * Math.PI));
       const spinousGeo = new THREE.BoxGeometry(0.0065, bodyH * 0.65, spinousLen);
-      addMesh(vertGroup, spinousGeo, boneMaterial, 'spine', sys, {
+      addMesh(vertGroup, spinousGeo, boneMaterial, spineSegId, sys, {
         position: [0, -0.004, -(bodyR + spinousLen * 0.45)],
-        rotation: [t > 0.25 && t < 0.78 ? -0.45 : -0.15, 0, 0],
+        rotation: [i >= 7 && i < 19 ? -0.45 : -0.15, 0, 0],
       });
 
       // Bilateral transverse processes
       const transW = THREE.MathUtils.lerp(0.042, 0.066, Math.pow(t, 0.7));
       const transGeo = new THREE.BoxGeometry(transW, bodyH * 0.48, 0.008);
-      addMesh(vertGroup, transGeo, boneMaterial, 'spine', sys, {
+      addMesh(vertGroup, transGeo, boneMaterial, spineSegId, sys, {
         position: [0, 0, -bodyR * 0.95],
       });
 
-      // Intervertebral disc below each vertebra (except last)
+      // Intervertebral disc below each vertebra (aligned to spinal S-curve!)
       if (i < numVertebrae - 1) {
-        const nextPt = spineCurve.getPointAt(((i + 1) / (numVertebrae - 1)) * 0.92);
+        const nextU = ((i + 1) / (numVertebrae - 1)) * 0.94;
+        const nextPt = spineCurve.getPointAt(nextU);
         const discMid = new THREE.Vector3().addVectors(pt, nextPt).multiplyScalar(0.5);
-        const discGeo = new THREE.CylinderGeometry(bodyR * 0.98, bodyR * 0.98, 0.006, 12);
+        const discGeo = new THREE.CylinderGeometry(bodyR * 0.98, bodyR * 0.98, 0.0055, 12);
         discGeo.scale(1.14, 1.0, 0.90);
-        addMesh(g, discGeo, cartilageMaterial, 'spine', sys, {
+        const discMesh = addMesh(g, discGeo, cartilageMaterial, spineSegId, sys, {
           position: [discMid.x, discMid.y, discMid.z],
         });
+        discMesh.quaternion.copy(vertGroup.quaternion);
       }
     }
 
@@ -2168,7 +2402,7 @@ export function buildFullBody3D(gender = 'male') {
         bevelSize: 0.003,
         bevelThickness: 0.003,
       });
-      addMesh(g, scapGeo, boneMaterial, 'clavicle', sys, {
+      addMesh(g, scapGeo, boneMaterial, 'scapula', sys, {
         position: [side * (P.shX - 0.110), 1.275, -0.105],
         rotation: [0.14, side * -0.28, 0],
       });
@@ -2180,14 +2414,14 @@ export function buildFullBody3D(gender = 'male') {
         new THREE.Vector3(side * (P.shX - 0.008), 1.434, -0.018),
       ]);
       const acromGeo = createModulatedTubeGeometry(acromCurve, 12, () => 0.0085, 8, 1.2, 0.72, true);
-      addMesh(g, acromGeo, boneMaterial, 'clavicle', sys);
+      addMesh(g, acromGeo, boneMaterial, 'scapula', sys);
     }
 
-    // --- 3F. Pelvis (Sexually Dimorphic Iliac Wings + Sacrum + Pubic Arch) ---
+    // --- 3F. Pelvis (Sexually Dimorphic Iliac Wings + Sacrum & Coccyx + Pubic Arch) ---
     // Sacrum & Coccyx wedge
     const sacrumGeo = new THREE.ConeGeometry(isF ? 0.056 : 0.048, 0.118, 8);
     sacrumGeo.scale(1.05, 1.0, 0.42);
-    addMesh(g, sacrumGeo, boneMaterial, 'pelvis', sys, {
+    addMesh(g, sacrumGeo, boneMaterial, 'sacrum_coccyx', sys, {
       position: [0, 0.858, -0.068],
       rotation: [Math.PI + 0.24, 0, 0],
     });
@@ -2289,7 +2523,7 @@ export function buildFullBody3D(gender = 'male') {
       });
     }
 
-    // --- 3H. Radius & Ulna (paired forearm bones + skeletal hand) ---
+    // --- 3H. Radius & Ulna (paired forearm bones) + Hand Bones ---
     for (const side of [-1, 1]) {
       const elPt = new THREE.Vector3(side * P.elbowX, P.elbowY, P.elbowZ);
       const wrPt = new THREE.Vector3(side * P.wristX, P.wristY, P.wristZ);
@@ -2331,7 +2565,7 @@ export function buildFullBody3D(gender = 'male') {
       // Skeletal Carpal cluster & 5 Metacarpal/Phalangeal rays
       const wristBone = new THREE.SphereGeometry(0.014, 10, 8);
       wristBone.scale(1.6, 0.72, 0.68);
-      addMesh(g, wristBone, boneMaterial, 'radius_ulna', sys, {
+      addMesh(g, wristBone, boneMaterial, 'hand_bones', sys, {
         position: [wrPt.x + side * 0.003, wrPt.y - 0.012, wrPt.z + 0.004],
       });
 
@@ -2363,7 +2597,7 @@ export function buildFullBody3D(gender = 'male') {
           1,
           true
         );
-        addMesh(g, rayGeo, boneMaterial, 'radius_ulna', sys);
+        addMesh(g, rayGeo, boneMaterial, 'hand_bones', sys);
       }
     }
 
@@ -2425,7 +2659,7 @@ export function buildFullBody3D(gender = 'male') {
       });
     }
 
-    // --- 3K. Tibia & Fibula (paired lower leg bones + skeletal foot) ---
+    // --- 3K. Tibia & Fibula (paired lower leg bones) + Foot Bones ---
     for (const side of [-1, 1]) {
       const kneePt = new THREE.Vector3(side * P.kneeX, P.kneeY - 0.014, 0.002);
       const anklePt = new THREE.Vector3(side * P.ankleX, P.ankleY, -0.010);
@@ -2462,7 +2696,7 @@ export function buildFullBody3D(gender = 'male') {
 
       // Calcaneus heel + talus + skeletal metatarsal arch
       const calcGeo = new THREE.BoxGeometry(0.028, 0.032, 0.056);
-      addMesh(g, calcGeo, boneMaterial, 'tibia_fibula', sys, {
+      addMesh(g, calcGeo, boneMaterial, 'foot_bones', sys, {
         position: [anklePt.x, 0.028, -0.022],
       });
 
@@ -2481,7 +2715,7 @@ export function buildFullBody3D(gender = 'male') {
           1,
           true
         );
-        addMesh(g, toeGeo, boneMaterial, 'tibia_fibula', sys);
+        addMesh(g, toeGeo, boneMaterial, 'foot_bones', sys);
       }
     }
   })();
@@ -2516,7 +2750,7 @@ export function buildFullBody3D(gender = 'male') {
       // Temporal lobe lateral bulge
       const tempGeo = new THREE.SphereGeometry(0.024, 16, 12);
       tempGeo.scale(0.75, 0.72, 1.55);
-      addMesh(brainGroup, tempGeo, brainMaterial, 'brain', sys, {
+      addMesh(brainGroup, tempGeo, brainMaterial, 'cerebrum_temporal', sys, {
         position: [side * 0.036, -0.024, 0.008],
         rotation: [0.22, side * 0.14, 0],
       });
@@ -2524,7 +2758,7 @@ export function buildFullBody3D(gender = 'male') {
       // Bilateral Cerebellum lobes postero-inferiorly
       const cerebGeo = new THREE.SphereGeometry(0.024, 16, 12);
       cerebGeo.scale(1.05, 0.76, 0.92);
-      addMesh(brainGroup, cerebGeo, cerebellumMaterial, 'brain', sys, {
+      addMesh(brainGroup, cerebGeo, cerebellumMaterial, 'cerebellum', sys, {
         position: [side * 0.022, -0.056, -0.042],
       });
     }
@@ -2544,14 +2778,38 @@ export function buildFullBody3D(gender = 'male') {
       1.15,
       true
     );
-    addMesh(brainGroup, stemGeo, cerebellumMaterial, 'brain', sys);
+    addMesh(brainGroup, stemGeo, cerebellumMaterial, 'brainstem', sys);
 
-    // --- 4B. Trachea (Larynx + Cartilaginous Ringed Tube + Primary Bronchi) ---
-    // Thyroid cartilage / Larynx shield
+    // Hypothalamus + Infundibular Stalk + Bilobed Pituitary Gland (Sella Turcica)
+    const hypoGeo = new THREE.ConeGeometry(0.011, 0.015, 10);
+    addMesh(brainGroup, hypoGeo, pituitaryMaterial, 'hypothalamus_pituitary', sys, {
+      position: [0, -0.022, 0.008],
+      rotation: [Math.PI, 0, 0],
+    });
+    const pitStalkGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 0.011, 8);
+    addMesh(brainGroup, pitStalkGeo, pituitaryMaterial, 'hypothalamus_pituitary', sys, {
+      position: [0, -0.034, 0.012],
+      rotation: [0.22, 0, 0],
+    });
+    const pitGeo = new THREE.SphereGeometry(0.0075, 12, 10);
+    pitGeo.scale(1.25, 0.88, 0.95);
+    addMesh(brainGroup, pitGeo, pituitaryMaterial, 'hypothalamus_pituitary', sys, {
+      position: [0, -0.042, 0.014],
+    });
+
+    // --- 4B. Larynx, Trachea, Bronchial Tree, Thyroid, Thymus & Esophagus ---
+    // Thyroid cartilage / Larynx & Epiglottis shield
     const larynxGeo = new THREE.CylinderGeometry(0.014, 0.012, 0.028, 12);
     larynxGeo.scale(1.08, 1.0, 0.92);
-    addMesh(g, larynxGeo, cartilageMaterial, 'trachea', sys, {
+    addMesh(g, larynxGeo, cartilageMaterial, 'epiglottis_larynx', sys, {
       position: [0, 1.495, 0.016],
+    });
+    // Leaf-shaped Epiglottis superiorly behind tongue base
+    const epiLeafGeo = new THREE.SphereGeometry(0.0085, 10, 8);
+    epiLeafGeo.scale(0.92, 1.45, 0.35);
+    addMesh(g, epiLeafGeo, tracheaMaterial, 'epiglottis_larynx', sys, {
+      position: [0, 1.514, 0.012],
+      rotation: [-0.32, 0, 0],
     });
 
     const tracheaCurve = new THREE.CatmullRomCurve3([
@@ -2573,13 +2831,64 @@ export function buildFullBody3D(gender = 'male') {
       });
     }
 
+    // Butterfly Thyroid Gland + 4 Posterior Parathyroid Nodules wrapping anterior trachea
+    for (const side of [-1, 1]) {
+      const thLobeGeo = new THREE.SphereGeometry(0.013, 14, 12);
+      thLobeGeo.scale(0.75, 1.55, 0.82);
+      addMesh(g, thLobeGeo, thyroidMaterial, 'thyroid_parathyroid', sys, {
+        position: [side * 0.015, 1.458, 0.015],
+        rotation: [0.06, side * -0.25, side * 0.14],
+      });
+      // Superior & inferior parathyroid beads on posterior thyroid surface
+      for (const py of [1.466, 1.448]) {
+        const paraGeo = new THREE.SphereGeometry(0.0028, 8, 6);
+        addMesh(g, paraGeo, adrenalMaterial, 'thyroid_parathyroid', sys, {
+          position: [side * 0.016, py, 0.006],
+        });
+      }
+    }
+    const isthmusGeo = new THREE.BoxGeometry(0.022, 0.013, 0.007);
+    addMesh(g, isthmusGeo, thyroidMaterial, 'thyroid_parathyroid', sys, {
+      position: [0, 1.452, 0.024],
+    });
+
+    // Bilobed Thymus Gland in superior anterior mediastinum behind manubrium
+    for (const side of [-1, 1]) {
+      const thymGeo = new THREE.SphereGeometry(0.016, 12, 10);
+      thymGeo.scale(0.88, 1.55, 0.45);
+      addMesh(g, thymGeo, thymusMaterial, 'thymus', sys, {
+        position: [side * 0.012, 1.356, 0.056],
+        rotation: [0.12, 0, side * -0.14],
+      });
+    }
+
+    // Muscular Esophagus descending immediately posterior to trachea & heart -> stomach cardia
+    const esophagusCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.505, -0.002),
+      new THREE.Vector3(0, 1.425, -0.012),
+      new THREE.Vector3(0.003, 1.335, -0.026),
+      new THREE.Vector3(0.005, 1.240, -0.024),
+      new THREE.Vector3(0.012, 1.155, -0.010), // Esophageal hiatus through diaphragm
+      new THREE.Vector3(0.018, 1.125, 0.006),  // Joins stomach cardia
+    ]);
+    const esophagusGeo = createModulatedTubeGeometry(
+      esophagusCurve,
+      28,
+      () => 0.0082,
+      10,
+      1.18,
+      0.72,
+      true
+    );
+    addMesh(g, esophagusGeo, esophagusMaterial, 'esophagus', sys);
+
     // Right Primary Bronchus (-X: shorter, wider, steeper)
     const rBronchCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 1.335, -0.010),
       new THREE.Vector3(-0.032, 1.312, -0.012),
       new THREE.Vector3(-0.056, 1.295, -0.010),
     ]);
-    addMesh(g, new THREE.TubeGeometry(rBronchCurve, 10, 0.0076, 10, false), tracheaMaterial, 'trachea', sys);
+    addMesh(g, new THREE.TubeGeometry(rBronchCurve, 10, 0.0076, 10, false), tracheaMaterial, 'bronchi_tree', sys);
 
     // Left Primary Bronchus (+X: longer, more horizontal passing beneath aortic arch)
     const lBronchCurve = new THREE.CatmullRomCurve3([
@@ -2587,7 +2896,7 @@ export function buildFullBody3D(gender = 'male') {
       new THREE.Vector3(0.036, 1.315, -0.012),
       new THREE.Vector3(0.066, 1.298, -0.010),
     ]);
-    addMesh(g, new THREE.TubeGeometry(lBronchCurve, 10, 0.0068, 10, false), tracheaMaterial, 'trachea', sys);
+    addMesh(g, new THREE.TubeGeometry(lBronchCurve, 10, 0.0068, 10, false), tracheaMaterial, 'bronchi_tree', sys);
 
     // --- 4C. Lungs (Right Lung 3 lobes at -X, Left Lung 2 lobes + cardiac notch at +X) ---
     const lungScaleX = isF ? 0.88 : 1.0;
@@ -2763,10 +3072,11 @@ export function buildFullBody3D(gender = 'male') {
     ]);
     addMesh(
       ventriclesGroup,
-      createModulatedTubeGeometry(ladCurve, 16, (u) => THREE.MathUtils.lerp(0.0024, 0.0012, u), 6, 1, 1, true),
+      createModulatedTubeGeometry(ladCurve, 16, (u) => THREE.MathUtils.lerp(0.0026, 0.0014, u), 6, 1, 1, true),
       coronaryMaterial,
-      'heart',
-      sys
+      'coronary_arteries',
+      'vascular',
+      { isArterial: true }
     );
 
     const diagCurve = new THREE.CatmullRomCurve3([
@@ -2776,10 +3086,11 @@ export function buildFullBody3D(gender = 'male') {
     ]);
     addMesh(
       ventriclesGroup,
-      createModulatedTubeGeometry(diagCurve, 10, (u) => THREE.MathUtils.lerp(0.0018, 0.0009, u), 6, 1, 1, true),
+      createModulatedTubeGeometry(diagCurve, 10, (u) => THREE.MathUtils.lerp(0.0020, 0.0010, u), 6, 1, 1, true),
       coronaryMaterial,
-      'heart',
-      sys
+      'coronary_arteries',
+      'vascular',
+      { isArterial: true }
     );
 
     const rcaCurve = new THREE.CatmullRomCurve3([
@@ -2790,10 +3101,11 @@ export function buildFullBody3D(gender = 'male') {
     ]);
     addMesh(
       ventriclesGroup,
-      createModulatedTubeGeometry(rcaCurve, 14, (u) => THREE.MathUtils.lerp(0.0022, 0.0011, u), 6, 1, 1, true),
+      createModulatedTubeGeometry(rcaCurve, 14, (u) => THREE.MathUtils.lerp(0.0024, 0.0012, u), 6, 1, 1, true),
       coronaryMaterial,
-      'heart',
-      sys
+      'coronary_arteries',
+      'vascular',
+      { isArterial: true }
     );
 
     // Atria Group (Right & Left Atria + Aortic Root + Pulmonary Trunk)
@@ -2833,8 +3145,9 @@ export function buildFullBody3D(gender = 'male') {
       atriaGroup,
       new THREE.TubeGeometry(aorticRootCurve, 12, 0.0115, 12, false),
       arterialMaterial,
-      'heart',
-      sys
+      'aorta',
+      'vascular',
+      { isArterial: true }
     );
 
     // Pulmonary Trunk twisting anteriorly from Right Ventricle & bifurcating
@@ -2847,8 +3160,8 @@ export function buildFullBody3D(gender = 'male') {
       atriaGroup,
       new THREE.TubeGeometry(pulmTrunkCurve, 12, 0.010, 12, false),
       pulmonaryTrunkMaterial,
-      'heart',
-      sys
+      'pulmonary_vessels',
+      'vascular'
     );
 
     const pulmBifCurve = new THREE.CatmullRomCurve3([
@@ -2860,11 +3173,11 @@ export function buildFullBody3D(gender = 'male') {
       atriaGroup,
       new THREE.TubeGeometry(pulmBifCurve, 14, 0.0075, 10, false),
       pulmonaryTrunkMaterial,
-      'heart',
-      sys
+      'pulmonary_vessels',
+      'vascular'
     );
 
-    // --- 4F. Liver (Deep mahogany wedge tucked under right lower ribs at x = -0.055, y = 1.07) ---
+    // --- 4F. Liver (Deep mahogany wedge tucked under right lower ribs) & Gallbladder ---
     const liverGeo = new THREE.SphereGeometry(1, 26, 20);
     const livPos = liverGeo.attributes.position;
     for (let i = 0; i < livPos.count; i++) {
@@ -2887,25 +3200,25 @@ export function buildFullBody3D(gender = 'male') {
     }
     liverGeo.computeVertexNormals();
     addMesh(g, liverGeo, liverMaterial, 'liver', sys, {
-      position: [isF ? -0.046 : -0.055, 1.072, 0.022],
+      position: [isF ? -0.046 : -0.055, 1.072 + (pregnant ? 0.016 : 0), 0.022],
       rotation: [0.06, 0.12, -0.14],
     });
 
     // Emerald Gallbladder tucked under right liver border
     const gbGeo = new THREE.SphereGeometry(0.012, 12, 10);
     gbGeo.scale(0.85, 1.45, 0.85);
-    addMesh(g, gbGeo, gallbladderMaterial, 'liver', sys, {
-      position: [isF ? -0.042 : -0.048, 1.028, 0.044],
+    addMesh(g, gbGeo, gallbladderMaterial, 'gallbladder', sys, {
+      position: [isF ? -0.042 : -0.048, 1.028 + (pregnant ? 0.016 : 0), 0.044],
       rotation: [0.35, 0, -0.25],
     });
 
-    // --- 4G. Stomach (J-shaped pinkish-tan pouch on patient left x = 0.052, y = 1.04) ---
+    // --- 4G. Stomach & Retroperitoneal Pancreas ---
     const stomachCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0.018, 1.125, 0.006), // Esophageal cardia
-      new THREE.Vector3(0.062, 1.095, 0.018), // Superior rounded Fundus
-      new THREE.Vector3(0.066, 1.042, 0.032), // Greater curvature Body
-      new THREE.Vector3(0.038, 1.008, 0.034), // Pyloric antrum
-      new THREE.Vector3(0.004, 1.018, 0.018), // Pyloric sphincter -> Duodenum
+      new THREE.Vector3(0.062, 1.095 + (pregnant ? 0.016 : 0), 0.018), // Superior rounded Fundus
+      new THREE.Vector3(0.066, 1.042 + (pregnant ? 0.020 : 0), 0.032), // Greater curvature Body
+      new THREE.Vector3(0.038, 1.008 + (pregnant ? 0.024 : 0), 0.034), // Pyloric antrum
+      new THREE.Vector3(0.004, 1.018 + (pregnant ? 0.020 : 0), 0.018), // Pyloric sphincter -> Duodenum
     ]);
     const stomachGeo = createModulatedTubeGeometry(
       stomachCurve,
@@ -2922,6 +3235,24 @@ export function buildFullBody3D(gender = 'male') {
     );
     addMesh(g, stomachGeo, stomachMaterial, 'stomach', sys);
 
+    // Lobulated Golden Pancreas spanning retroperitoneally from duodenum head -> spleen tail
+    const pancreasCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.018, 1.002 + (pregnant ? 0.015 : 0), -0.004), // Head in duodenal C-loop
+      new THREE.Vector3(0.012, 1.016 + (pregnant ? 0.015 : 0), -0.012),  // Neck/Body anterior to aorta
+      new THREE.Vector3(0.048, 1.036 + (pregnant ? 0.012 : 0), -0.022),  // Body
+      new THREE.Vector3(0.078, 1.056, -0.030),                            // Tail reaching splenic hilum
+    ]);
+    const pancreasGeo = createModulatedTubeGeometry(
+      pancreasCurve,
+      22,
+      (u) => THREE.MathUtils.lerp(0.016, 0.0075, u) * (1 + 0.12 * Math.sin(u * 14 * Math.PI)),
+      10,
+      1.15,
+      0.72,
+      true
+    );
+    addMesh(g, pancreasGeo, pancreasMaterial, 'pancreas', sys);
+
     // --- 4H. Spleen (Deep purple-crimson oval tucked posterior-left) ---
     const spleenGeo = new THREE.SphereGeometry(0.024, 16, 14);
     spleenGeo.scale(0.68, 1.38, 1.02);
@@ -2930,7 +3261,7 @@ export function buildFullBody3D(gender = 'male') {
       rotation: [0.22, -0.35, 0.28],
     });
 
-    // --- 4I. Kidneys (Paired bean-shaped retroperitoneal organs at x = ±0.055, y = 0.99, z = -0.055) ---
+    // --- 4I. Kidneys, Adrenal Glands, Ureters & Urinary Bladder ---
     for (const side of [-1, 1]) {
       const kY = side === -1 ? 0.984 : 0.996; // Right kidney slightly lower due to liver
       const kX = side * 0.055;
@@ -2956,40 +3287,48 @@ export function buildFullBody3D(gender = 'male') {
       // Golden adrenal cap sitting atop superior pole
       const adrGeo = new THREE.ConeGeometry(0.012, 0.014, 8);
       adrGeo.scale(1.0, 1.0, 0.65);
-      addMesh(g, adrGeo, adrenalMaterial, 'kidneys', sys, {
+      addMesh(g, adrGeo, adrenalMaterial, 'adrenal_glands', sys, {
         position: [kX - side * 0.006, kY + 0.044, kZ],
         rotation: [0, 0, side * 0.24],
       });
 
-      // Slender ureter descending retroperitoneally toward pelvis
+      // Slender ureter descending retroperitoneally toward urinary bladder
       const ureterCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(kX - side * 0.006, kY - 0.004, kZ + 0.004),
         new THREE.Vector3(side * 0.038, 0.920, -0.034),
-        new THREE.Vector3(side * 0.022, 0.845, 0.012),
+        new THREE.Vector3(side * 0.020, 0.822, 0.024),
       ]);
       addMesh(
         g,
         new THREE.TubeGeometry(ureterCurve, 14, 0.0024, 6, false),
         fasciaMaterial,
-        'kidneys',
+        'ureters',
         sys
       );
     }
 
-    // --- 4J. Intestines (Haustrated Large Colon Frame + Coiled Small Intestine Loops) ---
+    // Urinary Bladder seated in anterior true pelvis directly behind pubic symphysis
+    const bladderGeo = new THREE.SphereGeometry(0.024, 16, 14);
+    bladderGeo.scale(1.12, pregnant ? 0.68 : 0.92, 0.96);
+    addMesh(g, bladderGeo, bladderMaterial, 'urinary_bladder', sys, {
+      position: [0, pregnant ? 0.806 : 0.824, 0.040],
+    });
+
+    // --- 4J. Large Intestine, Appendix & Small Intestine ---
     const colW = isF ? 0.074 : 0.084;
+    const pregShiftY = pregnant ? 0.055 : 0;
     const colonCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-colW, 0.865, 0.016),           // Cecum (RLQ)
-      new THREE.Vector3(-colW * 1.02, 0.925, 0.008),    // Ascending colon
-      new THREE.Vector3(-colW * 0.92, 0.980, 0.022),    // Hepatic flexure
-      new THREE.Vector3(-colW * 0.35, 0.970, 0.048),    // Transverse colon right
-      new THREE.Vector3(colW * 0.35, 0.974, 0.048),     // Transverse colon left
-      new THREE.Vector3(colW * 0.92, 0.985, 0.018),     // Splenic flexure
-      new THREE.Vector3(colW * 1.02, 0.920, 0.004),     // Descending colon
-      new THREE.Vector3(colW * 0.84, 0.858, 0.016),     // Sigmoid start
-      new THREE.Vector3(colW * 0.30, 0.848, 0.006),     // Sigmoid loop
-      new THREE.Vector3(0.0, 0.845, -0.022),            // Rectosigmoid
-      new THREE.Vector3(0.0, 0.805, -0.028),            // Rectum
+      new THREE.Vector3(-colW, 0.865, 0.016),                         // Cecum (RLQ)
+      new THREE.Vector3(-colW * 1.02, 0.925, 0.008),                  // Ascending colon
+      new THREE.Vector3(-colW * 0.92, 0.980 + pregShiftY * 0.5, 0.018), // Hepatic flexure
+      new THREE.Vector3(-colW * 0.35, 0.970 + pregShiftY, 0.036),     // Transverse colon right
+      new THREE.Vector3(colW * 0.35, 0.974 + pregShiftY, 0.036),      // Transverse colon left
+      new THREE.Vector3(colW * 0.92, 0.985 + pregShiftY * 0.5, 0.016), // Splenic flexure
+      new THREE.Vector3(colW * 1.02, 0.920, 0.004),                   // Descending colon
+      new THREE.Vector3(colW * 0.84, 0.858, 0.010),                   // Sigmoid start
+      new THREE.Vector3(colW * 0.30, 0.848, -0.006),                  // Sigmoid loop
+      new THREE.Vector3(0.0, 0.845, -0.026),                          // Rectosigmoid
+      new THREE.Vector3(0.0, 0.805, -0.032),                          // Rectum
     ]);
     // Realistic periodic haustra sacculations along the colon!
     const colonGeo = createModulatedTubeGeometry(
@@ -3001,7 +3340,7 @@ export function buildFullBody3D(gender = 'male') {
       1.0,
       true
     );
-    addMesh(g, colonGeo, colonMaterial, 'intestines', sys);
+    addMesh(g, colonGeo, colonMaterial, 'large_intestine', sys);
 
     // Tiny appendix curving below cecum
     const appCurve = new THREE.CatmullRomCurve3([
@@ -3009,25 +3348,34 @@ export function buildFullBody3D(gender = 'male') {
       new THREE.Vector3(-colW + 0.012, 0.840, 0.018),
       new THREE.Vector3(-colW + 0.022, 0.842, 0.006),
     ]);
-    addMesh(g, new THREE.TubeGeometry(appCurve, 8, 0.0038, 6, false), colonMaterial, 'intestines', sys);
+    addMesh(g, new THREE.TubeGeometry(appCurve, 8, 0.0038, 6, false), colonMaterial, 'appendix', sys);
 
-    // Coiled Small Intestine (Jejunum & Ileum) densely filling y = 0.855..0.958
+    // Coiled Small Intestine (Jejunum & Ileum; displaced superiorly/laterally when pregnant!)
     const smW = colW * 0.68;
-    const smallPts = [
-      new THREE.Vector3(0.010, 0.958, 0.016),
-      new THREE.Vector3(smW * 0.85, 0.952, 0.036),
-      new THREE.Vector3(smW * 0.15, 0.942, 0.048),
-      new THREE.Vector3(-smW * 0.82, 0.944, 0.038),
-      new THREE.Vector3(-smW * 0.45, 0.924, 0.052),
-      new THREE.Vector3(smW * 0.78, 0.922, 0.044),
-      new THREE.Vector3(smW * 0.35, 0.902, 0.054),
-      new THREE.Vector3(-smW * 0.80, 0.904, 0.042),
-      new THREE.Vector3(-smW * 0.25, 0.884, 0.054),
-      new THREE.Vector3(smW * 0.72, 0.884, 0.042),
-      new THREE.Vector3(smW * 0.12, 0.866, 0.048),
-      new THREE.Vector3(-smW * 0.68, 0.868, 0.034),
-      new THREE.Vector3(-colW * 0.85, 0.868, 0.020), // Ileocecal junction
-    ];
+    const smallPts = pregnant
+      ? [
+          new THREE.Vector3(0.010, 1.045, 0.004),
+          new THREE.Vector3(smW * 0.88, 1.035, 0.010),
+          new THREE.Vector3(-smW * 0.82, 1.028, 0.008),
+          new THREE.Vector3(smW * 0.86, 0.995, -0.002),
+          new THREE.Vector3(-smW * 0.86, 0.985, -0.002),
+          new THREE.Vector3(-colW * 0.85, 0.875, 0.012),
+        ]
+      : [
+          new THREE.Vector3(0.010, 0.958, 0.016),
+          new THREE.Vector3(smW * 0.85, 0.952, 0.036),
+          new THREE.Vector3(smW * 0.15, 0.942, 0.048),
+          new THREE.Vector3(-smW * 0.82, 0.944, 0.038),
+          new THREE.Vector3(-smW * 0.45, 0.924, 0.052),
+          new THREE.Vector3(smW * 0.78, 0.922, 0.044),
+          new THREE.Vector3(smW * 0.35, 0.902, 0.054),
+          new THREE.Vector3(-smW * 0.80, 0.904, 0.042),
+          new THREE.Vector3(-smW * 0.25, 0.884, 0.054),
+          new THREE.Vector3(smW * 0.72, 0.884, 0.042),
+          new THREE.Vector3(smW * 0.12, 0.866, 0.048),
+          new THREE.Vector3(-smW * 0.68, 0.868, 0.034),
+          new THREE.Vector3(-colW * 0.85, 0.868, 0.020), // Ileocecal junction
+        ];
     const smallCurve = new THREE.CatmullRomCurve3(smallPts);
     const smallGeo = createModulatedTubeGeometry(
       smallCurve,
@@ -3038,7 +3386,204 @@ export function buildFullBody3D(gender = 'male') {
       1.0,
       true
     );
-    addMesh(g, smallGeo, smallIntestineMaterial, 'intestines', sys);
+    addMesh(g, smallGeo, smallIntestineMaterial, 'small_intestine', sys);
+
+    // --- 4K. Lymphatic System (Cervical / Axillary / Inguinal Node Chains & Thoracic Duct) ---
+    for (const side of [-1, 1]) {
+      // Cervical lymph node chain along internal jugular vein
+      const cervNodes = [
+        [side * 0.042, 1.515, 0.004],
+        [side * 0.044, 1.488, 0.008],
+        [side * 0.045, 1.460, 0.012],
+        [side * 0.048, 1.434, 0.014],
+      ];
+      // Axillary lymph node cluster under shoulder
+      const axNodes = [
+        [side * (P.shX - 0.024), 1.368, 0.004],
+        [side * (P.shX - 0.034), 1.348, 0.010],
+        [side * (P.shX - 0.028), 1.330, -0.004],
+      ];
+      // Inguinal lymph node cluster in femoral triangle
+      const ingNodes = [
+        [side * (P.hipX - 0.034), 0.836, 0.044],
+        [side * (P.hipX - 0.018), 0.822, 0.048],
+        [side * (P.hipX - 0.026), 0.806, 0.044],
+      ];
+      for (const pos of [...cervNodes, ...axNodes, ...ingNodes]) {
+        const nodeGeo = new THREE.SphereGeometry(0.0052, 8, 6);
+        nodeGeo.scale(0.85, 1.25, 0.82);
+        addMesh(g, nodeGeo, lymphMaterial, 'lymph_nodes_chains', sys, { position: pos });
+      }
+    }
+
+    // Thoracic Duct ascending from Cisterna Chyli (L1-L2) -> Left Subclavian Venous Angle
+    const ductCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.004, 0.992, -0.040), // Cisterna chyli
+      new THREE.Vector3(0.006, 1.140, -0.048),
+      new THREE.Vector3(0.008, 1.280, -0.046),
+      new THREE.Vector3(0.022, 1.385, -0.016),
+      new THREE.Vector3(0.042, 1.422, 0.016), // Left venous angle
+    ]);
+    addMesh(
+      g,
+      createModulatedTubeGeometry(
+        ductCurve,
+        24,
+        (u) => (u < 0.08 ? 0.0052 : 0.0022),
+        7,
+        1,
+        1,
+        true
+      ),
+      lymphMaterial,
+      'thoracic_duct',
+      sys
+    );
+
+    // --- 4L. Sex-Specific Reproductive Organs (Female Uterus/Pregnant + Ovaries | Male Prostate + Testes) ---
+    if (isF) {
+      if (pregnant) {
+        // Enlarged >20-week Gravid Uterus rising above umbilicus and pressing posteriorly against IVC!
+        const gravidGroup = new THREE.Group();
+        gravidGroup.name = 'gravidUterusGroup';
+        gravidGroup.position.set(0, 0.946, 0.044);
+        g.add(gravidGroup);
+
+        // Translucent outer gravid uterine wall (posterior wall reaches z = -0.028 right against IVC!)
+        const gravidWallGeo = new THREE.SphereGeometry(1, 28, 22);
+        gravidWallGeo.scale(0.082, 0.126, 0.072);
+        addMesh(gravidGroup, gravidWallGeo, uterusMaterial, 'uterus', sys, { renderOrder: 8 });
+
+        // Translucent aqua amniotic sac inside uterus
+        const sacGeo = new THREE.SphereGeometry(1, 22, 18);
+        sacGeo.scale(0.072, 0.114, 0.062);
+        addMesh(gravidGroup, sacGeo, amnioticSacMaterial, 'uterus', sys, {
+          renderOrder: 7,
+          castShadow: false,
+        });
+
+        // Sculpted curled fetal silhouette (head-down vertex presentation)
+        const fetalHeadGeo = new THREE.SphereGeometry(0.026, 16, 14);
+        fetalHeadGeo.scale(0.95, 1.08, 1.0);
+        addMesh(gravidGroup, fetalHeadGeo, fetusMaterial, 'uterus', sys, {
+          position: [0.004, -0.056, 0.004],
+        });
+
+        const fetalSpineCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.004, -0.036, 0.002),
+          new THREE.Vector3(0.026, 0.004, 0.012),
+          new THREE.Vector3(0.018, 0.054, 0.006),
+          new THREE.Vector3(-0.012, 0.068, -0.006),
+        ]);
+        const fetalTorsoGeo = createModulatedTubeGeometry(
+          fetalSpineCurve,
+          18,
+          (u) => 0.016 + 0.009 * Math.sin(u * Math.PI),
+          10,
+          1.0,
+          0.9,
+          true
+        );
+        addMesh(gravidGroup, fetalTorsoGeo, fetusMaterial, 'uterus', sys);
+
+        // Curled fetal limbs & umbilical cord
+        for (const fSide of [-1, 1]) {
+          const limbCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0.004 + fSide * 0.012, 0.044, 0.004),
+            new THREE.Vector3(-0.024 + fSide * 0.008, 0.016, 0.020),
+            new THREE.Vector3(-0.014 + fSide * 0.006, -0.016, 0.014),
+          ]);
+          addMesh(
+            gravidGroup,
+            new THREE.TubeGeometry(limbCurve, 10, 0.0065, 8, false),
+            fetusMaterial,
+            'uterus',
+            sys
+          );
+        }
+        const cordCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.002, 0.008, 0.012),
+          new THREE.Vector3(-0.022, 0.026, -0.016),
+          new THREE.Vector3(-0.018, 0.072, -0.044), // Posterior-fundal placenta insertion
+        ]);
+        addMesh(
+          gravidGroup,
+          new THREE.TubeGeometry(cordCurve, 12, 0.0032, 6, false),
+          arterialMaterial,
+          'uterus',
+          sys
+        );
+
+        // Elevated bilateral ovaries & fallopian tubes flanking enlarged gravid uterus
+        for (const side of [-1, 1]) {
+          const tubeCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(side * 0.068, 0.995, 0.018),
+            new THREE.Vector3(side * 0.094, 0.975, 0.002),
+            new THREE.Vector3(side * 0.098, 0.945, -0.008),
+          ]);
+          addMesh(g, new THREE.TubeGeometry(tubeCurve, 10, 0.0032, 6, false), ovaryMaterial, 'ovaries_fallopian', sys);
+          const ovGeo = new THREE.SphereGeometry(0.010, 10, 8);
+          ovGeo.scale(1.3, 0.85, 0.8);
+          addMesh(g, ovGeo, ovaryMaterial, 'ovaries_fallopian', sys, {
+            position: [side * 0.095, 0.942, -0.010],
+          });
+        }
+      } else {
+        // Non-gravid anteverted pear-shaped Uterus nestled between bladder & rectum
+        const uterusBodyGeo = new THREE.SphereGeometry(0.024, 16, 14);
+        uterusBodyGeo.scale(0.92, 1.32, 0.68);
+        addMesh(g, uterusBodyGeo, uterusMaterial, 'uterus', sys, {
+          position: [0, 0.846, 0.008],
+          rotation: [0.42, 0, 0],
+        });
+        const cervixGeo = new THREE.CylinderGeometry(0.010, 0.009, 0.024, 10);
+        addMesh(g, cervixGeo, uterusMaterial, 'uterus', sys, {
+          position: [0, 0.816, 0.002],
+          rotation: [-0.18, 0, 0],
+        });
+
+        // Bilateral Fallopian Tubes & Almond Ovaries
+        for (const side of [-1, 1]) {
+          const tubeCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(side * 0.016, 0.862, 0.014),
+            new THREE.Vector3(side * 0.044, 0.866, 0.008),
+            new THREE.Vector3(side * 0.062, 0.854, -0.004),
+          ]);
+          addMesh(g, new THREE.TubeGeometry(tubeCurve, 10, 0.0030, 6, false), ovaryMaterial, 'ovaries_fallopian', sys);
+
+          const ovGeo = new THREE.SphereGeometry(0.0105, 10, 8);
+          ovGeo.scale(1.35, 0.88, 0.78);
+          addMesh(g, ovGeo, ovaryMaterial, 'ovaries_fallopian', sys, {
+            position: [side * 0.058, 0.848, -0.006],
+            rotation: [0, side * 0.3, side * -0.2],
+          });
+        }
+      }
+    } else {
+      // Male Prostate Gland immediately inferior to urinary bladder
+      const prostateGeo = new THREE.SphereGeometry(0.017, 14, 12);
+      prostateGeo.scale(1.12, 0.88, 0.92);
+      addMesh(g, prostateGeo, prostateMaterial, 'prostate', sys, {
+        position: [0, 0.794, 0.036],
+      });
+
+      // Paired Male Testes + Epididymis + Spermatic Cords
+      for (const side of [-1, 1]) {
+        const testisGeo = new THREE.SphereGeometry(0.014, 12, 10);
+        testisGeo.scale(0.82, 1.22, 0.92);
+        addMesh(g, testisGeo, testesMaterial, 'testes', sys, {
+          position: [side * 0.016, 0.742, 0.044],
+          rotation: [0.18, 0, side * -0.12],
+        });
+
+        const cordCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.016, 0.756, 0.042),
+          new THREE.Vector3(side * 0.032, 0.808, 0.052),
+          new THREE.Vector3(side * 0.022, 0.818, 0.034),
+        ]);
+        addMesh(g, new THREE.TubeGeometry(cordCurve, 10, 0.0026, 6, false), testesMaterial, 'testes', sys);
+      }
+    }
   })();
 
   // =========================================================================
@@ -3091,8 +3636,9 @@ export function buildFullBody3D(gender = 'male') {
         g,
         createModulatedTubeGeometry(comIliac, 14, (u) => THREE.MathUtils.lerp(0.0068, 0.0056, u), 10, 1, 1, true),
         arterialMaterial,
-        'aorta',
-        sys
+        'iliac_arteries',
+        sys,
+        { isArterial: true }
       );
     }
 
@@ -3102,7 +3648,7 @@ export function buildFullBody3D(gender = 'male') {
       new THREE.Vector3(0.005, 1.352, 0.010),
       new THREE.Vector3(-0.024, 1.396, 0.008),
     ]);
-    addMesh(g, new THREE.TubeGeometry(brachioTrunk, 8, 0.0062, 10, false), arterialMaterial, 'carotid_artery', sys);
+    addMesh(g, new THREE.TubeGeometry(brachioTrunk, 8, 0.0062, 10, false), arterialMaterial, 'carotid_artery', sys, { isArterial: true });
 
     for (const side of [-1, 1]) {
       const startPt =
@@ -3123,7 +3669,8 @@ export function buildFullBody3D(gender = 'male') {
         createModulatedTubeGeometry(carotidCurve, 22, (u) => THREE.MathUtils.lerp(0.0048, 0.0026, u), 8, 1, 1, true),
         arterialMaterial,
         'carotid_artery',
-        sys
+        sys,
+        { isArterial: true }
       );
 
       // External Carotid branching forward toward face/temple
@@ -3137,34 +3684,50 @@ export function buildFullBody3D(gender = 'male') {
         createModulatedTubeGeometry(extCarotid, 12, (u) => THREE.MathUtils.lerp(0.0034, 0.0018, u), 8, 1, 1, true),
         arterialMaterial,
         'carotid_artery',
-        sys
+        sys,
+        { isArterial: true }
       );
     }
 
-    // --- 5C. Brachial, Radial & Ulnar Arteries (Subclavian -> Axillary -> Brachial -> Radial/Ulnar) ---
+    // --- 5C. Subclavian/Axillary -> Brachial, Radial & Ulnar Arteries ---
     for (const side of [-1, 1]) {
       const subStart =
         side === -1
           ? new THREE.Vector3(-0.024, 1.396, 0.008)
           : new THREE.Vector3(0.022, 1.348, -0.014);
 
+      const axillaPt = new THREE.Vector3(side * (P.shX - 0.016), 1.390, -0.004);
       const elPt = new THREE.Vector3(side * P.elbowX, P.elbowY, P.elbowZ + 0.008);
       const wrPt = new THREE.Vector3(side * P.wristX, P.wristY, P.wristZ + 0.008);
 
-      // Subclavian -> Axillary -> Brachial
-      const brachialCurve = new THREE.CatmullRomCurve3([
+      // Subclavian -> Axillary Artery (arching beneath clavicle into axilla)
+      const subAxCurve = new THREE.CatmullRomCurve3([
         subStart,
         new THREE.Vector3(side * (P.shX * 0.50), 1.426, 0.004), // Arching under clavicle
-        new THREE.Vector3(side * (P.shX - 0.016), 1.390, -0.004), // Axillary
+        axillaPt,
+      ]);
+      addMesh(
+        g,
+        createModulatedTubeGeometry(subAxCurve, 14, (u) => THREE.MathUtils.lerp(0.0052, 0.0045, u), 8, 1, 1, true),
+        arterialMaterial,
+        'subclavian_axillary_artery',
+        sys,
+        { isArterial: true }
+      );
+
+      // Brachial Artery (axilla -> cubital fossa bifurcation)
+      const brachialCurve = new THREE.CatmullRomCurve3([
+        axillaPt,
         new THREE.Vector3(side * THREE.MathUtils.lerp(P.shX, P.elbowX, 0.45) - side * 0.014, 1.255, 0.004), // Medial brachial
         elPt.clone().add(new THREE.Vector3(-side * 0.004, 0.0, 0.004)), // Cubital fossa bifurcation
       ]);
       addMesh(
         g,
-        createModulatedTubeGeometry(brachialCurve, 26, (u) => THREE.MathUtils.lerp(0.0052, 0.0034, u), 8, 1, 1, true),
+        createModulatedTubeGeometry(brachialCurve, 18, (u) => THREE.MathUtils.lerp(0.0044, 0.0034, u), 8, 1, 1, true),
         arterialMaterial,
         'brachial_radial_artery',
-        sys
+        sys,
+        { isArterial: true }
       );
 
       // Radial Artery (lateral/thumb side down to wrist radial pulse!)
@@ -3179,7 +3742,8 @@ export function buildFullBody3D(gender = 'male') {
         createModulatedTubeGeometry(radialCurve, 18, (u) => THREE.MathUtils.lerp(0.0028, 0.0018, u), 8, 1, 1, true),
         arterialMaterial,
         'brachial_radial_artery',
-        sys
+        sys,
+        { isArterial: true }
       );
 
       // Ulnar Artery (medial forearm -> palmar arch)
@@ -3194,7 +3758,8 @@ export function buildFullBody3D(gender = 'male') {
         createModulatedTubeGeometry(ulnarCurve, 18, (u) => THREE.MathUtils.lerp(0.0026, 0.0017, u), 8, 1, 1, true),
         arterialMaterial,
         'brachial_radial_artery',
-        sys
+        sys,
+        { isArterial: true }
       );
     }
 
@@ -3204,22 +3769,22 @@ export function buildFullBody3D(gender = 'male') {
       const kx = side * P.kneeX;
       const ax = side * P.ankleX;
 
-      // External Iliac -> Femoral -> Popliteal -> Posterior Tibial
+      const popPt = new THREE.Vector3(kx - side * 0.004, 0.470, -0.024);
+
+      // External Iliac -> Femoral Artery down adductor canal to popliteal fossa
       const femMainCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(side * (P.hipX - 0.024), 0.875, 0.004),
         new THREE.Vector3(hx - side * 0.014, 0.815, 0.036),        // Femoral triangle pulse point
         new THREE.Vector3(THREE.MathUtils.lerp(hx, kx, 0.45) - side * 0.018, 0.655, 0.022), // Adductor canal
-        new THREE.Vector3(kx - side * 0.004, 0.470, -0.024),       // Popliteal fossa behind knee
-        new THREE.Vector3(THREE.MathUtils.lerp(kx, ax, 0.45) - side * 0.004, 0.285, -0.020), // Posterior tibial
-        new THREE.Vector3(ax - side * 0.010, 0.078, -0.018),       // Medial malleolus pulse point
-        new THREE.Vector3(ax, 0.026, 0.042),                       // Plantar arch
+        popPt,
       ]);
       addMesh(
         g,
-        createModulatedTubeGeometry(femMainCurve, 38, (u) => THREE.MathUtils.lerp(0.0056, 0.0022, u), 8, 1, 1, true),
+        createModulatedTubeGeometry(femMainCurve, 22, (u) => THREE.MathUtils.lerp(0.0056, 0.0038, u), 8, 1, 1, true),
         arterialMaterial,
         'femoral_artery',
-        sys
+        sys,
+        { isArterial: true }
       );
 
       // Profunda Femoris (deep thigh arterial branch)
@@ -3233,7 +3798,24 @@ export function buildFullBody3D(gender = 'male') {
         createModulatedTubeGeometry(profCurve, 14, (u) => THREE.MathUtils.lerp(0.0038, 0.0018, u), 7, 1, 1, true),
         arterialMaterial,
         'femoral_artery',
-        sys
+        sys,
+        { isArterial: true }
+      );
+
+      // Popliteal -> Posterior Tibial -> Plantar Arch
+      const popPostCurve = new THREE.CatmullRomCurve3([
+        popPt,
+        new THREE.Vector3(THREE.MathUtils.lerp(kx, ax, 0.45) - side * 0.004, 0.285, -0.020), // Posterior tibial
+        new THREE.Vector3(ax - side * 0.010, 0.078, -0.018),       // Medial malleolus pulse point
+        new THREE.Vector3(ax, 0.026, 0.042),                       // Plantar arch
+      ]);
+      addMesh(
+        g,
+        createModulatedTubeGeometry(popPostCurve, 20, (u) => THREE.MathUtils.lerp(0.0038, 0.0021, u), 8, 1, 1, true),
+        arterialMaterial,
+        'popliteal_tibial_artery',
+        sys,
+        { isArterial: true }
       );
 
       // Anterior Tibial -> Dorsalis Pedis (front of shin onto top of foot!)
@@ -3248,8 +3830,9 @@ export function buildFullBody3D(gender = 'male') {
         g,
         createModulatedTubeGeometry(antTibCurve, 22, (u) => THREE.MathUtils.lerp(0.0030, 0.0018, u), 8, 1, 1, true),
         arterialMaterial,
-        'femoral_artery',
-        sys
+        'popliteal_tibial_artery',
+        sys,
+        { isArterial: true }
       );
     }
 
@@ -3269,15 +3852,31 @@ export function buildFullBody3D(gender = 'male') {
     );
 
     // Inferior Vena Cava ascending right of aorta into inferior Right Atrium
+    // In pregnancy >20w, the gravid uterus visibly indents/narrows the abdominal IVC posteriorly!
     const ivcCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.018, 0.945, -0.028),
-      new THREE.Vector3(-0.020, 1.045, -0.034),
-      new THREE.Vector3(-0.022, 1.155, -0.022),
+      new THREE.Vector3(-0.018, 0.945, pregnant ? -0.034 : -0.028),
+      new THREE.Vector3(-0.020, 1.015, pregnant ? -0.042 : -0.034),
+      new THREE.Vector3(-0.022, 1.145, -0.024),
       new THREE.Vector3(-0.008, 1.224, 0.016), // Enters lower Right Atrium
     ]);
     addMesh(
       g,
-      createModulatedTubeGeometry(ivcCurve, 24, (u) => THREE.MathUtils.lerp(0.0088, 0.0108, u), 10, 1, 1, true),
+      createModulatedTubeGeometry(
+        ivcCurve,
+        26,
+        (u) => {
+          const baseR = THREE.MathUtils.lerp(0.0088, 0.0108, u);
+          if (pregnant && u > 0.08 && u < 0.48) {
+            const pinch = Math.sin(((u - 0.08) / 0.40) * Math.PI);
+            return baseR * (1 - 0.42 * pinch);
+          }
+          return baseR;
+        },
+        10,
+        pregnant ? 1.22 : 1,
+        pregnant ? 0.62 : 1,
+        true
+      ),
       venousMaterial,
       'vena_cava',
       sys
@@ -3307,9 +3906,9 @@ export function buildFullBody3D(gender = 'male') {
       addMesh(g, new THREE.TubeGeometry(rvCurve, 10, 0.0036, 8, false), venousMaterial, 'vena_cava', sys);
     }
 
-    // --- 5F. Systemic Veins (Jugulars, Arm Cephalic/Basilic, Leg Femoral & Great Saphenous) ---
+    // --- 5F. Jugular Veins & Systemic Veins (Arm Cephalic/Basilic, Leg Femoral & Great Saphenous) ---
     for (const side of [-1, 1]) {
-      // Internal Jugular Vein descending neck into brachiocephalic junction
+      // Internal Jugular Vein descending neck into brachiocephalic junction (JVD landmark!)
       const jugCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(side * 0.034, 1.635, -0.004),
         new THREE.Vector3(side * 0.036, 1.535, 0.004),
@@ -3320,7 +3919,7 @@ export function buildFullBody3D(gender = 'male') {
         g,
         createModulatedTubeGeometry(jugCurve, 18, (u) => THREE.MathUtils.lerp(0.0032, 0.0054, u), 8, 1, 1, true),
         venousMaterial,
-        'systemic_veins',
+        'jugular_veins',
         sys
       );
 
@@ -3499,7 +4098,7 @@ export function buildFullBody3D(gender = 'male') {
         g,
         createModulatedTubeGeometry(medianCurve, 26, (u) => THREE.MathUtils.lerp(0.0028, 0.0015, u), 7, 1, 1, true),
         nerveMaterial,
-        'brachial_plexus',
+        'median_ulnar_radial_nerves',
         sys
       );
 
@@ -3515,7 +4114,7 @@ export function buildFullBody3D(gender = 'male') {
         g,
         createModulatedTubeGeometry(ulnarNerve, 26, (u) => THREE.MathUtils.lerp(0.0026, 0.0014, u), 7, 1, 1, true),
         nerveMaterial,
-        'brachial_plexus',
+        'median_ulnar_radial_nerves',
         sys
       );
 
@@ -3531,7 +4130,7 @@ export function buildFullBody3D(gender = 'male') {
         g,
         createModulatedTubeGeometry(radialNerve, 26, (u) => THREE.MathUtils.lerp(0.0027, 0.0014, u), 7, 1, 1, true),
         nerveMaterial,
-        'brachial_plexus',
+        'median_ulnar_radial_nerves',
         sys
       );
     }
@@ -3610,6 +4209,111 @@ export function buildFullBody3D(gender = 'male') {
         'sciatic_femoral_nerve',
         sys
       );
+    }
+
+    // --- 6D. Phrenic Nerve (C3-C5 -> Diaphragm) & Vagus Nerve (CN X -> Heart/Stomach) ---
+    for (const side of [-1, 1]) {
+      const phrenicCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.014, 1.525, -0.024),
+        new THREE.Vector3(side * 0.026, 1.445, -0.002),
+        new THREE.Vector3(side * 0.042, 1.320, 0.012),
+        new THREE.Vector3(side * 0.056, 1.215, 0.018),
+        new THREE.Vector3(side * 0.068, 1.158, 0.012), // Innervates diaphragm dome!
+      ]);
+      addMesh(
+        g,
+        createModulatedTubeGeometry(phrenicCurve, 18, () => 0.0016, 6, 1, 1, true),
+        nerveMaterial,
+        'phrenic_nerve',
+        sys
+      );
+
+      const vagusCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.018, 1.595, -0.014),
+        new THREE.Vector3(side * 0.025, 1.505, -0.004),
+        new THREE.Vector3(side * 0.022, 1.385, -0.012),
+        new THREE.Vector3(side * 0.014, 1.265, -0.024),
+        new THREE.Vector3(side * 0.008, 1.135, -0.022),
+      ]);
+      addMesh(
+        g,
+        createModulatedTubeGeometry(vagusCurve, 18, () => 0.0017, 6, 1, 1, true),
+        nerveMaterial,
+        'cranial_nerves_vagus',
+        sys
+      );
+    }
+
+    // --- 6E. Special Senses: Bilateral Eyes, Pupils & Optic Nerves (CN II — PERRLA) ---
+    for (const side of [-1, 1]) {
+      const eyeX = side * 0.027;
+      const eyeY = 1.646;
+      const eyeZ = 0.056;
+
+      // Sclera eyeball globe
+      const globeGeo = new THREE.SphereGeometry(0.0115, 16, 14);
+      addMesh(g, globeGeo, scleraMaterial, 'eyes_pupils', sys, {
+        position: [eyeX, eyeY, eyeZ],
+      });
+
+      // Colored Iris disc on anterior corneal pole
+      const irisGeo = new THREE.CylinderGeometry(0.0054, 0.0054, 0.0022, 16);
+      irisGeo.rotateX(Math.PI / 2);
+      addMesh(g, irisGeo, irisMaterial, 'eyes_pupils', sys, {
+        position: [eyeX, eyeY, eyeZ + 0.0108],
+      });
+
+      // Dark Central Pupil (PERRLA neurological window)
+      const pupilGeo = new THREE.CylinderGeometry(0.0025, 0.0025, 0.0026, 14);
+      pupilGeo.rotateX(Math.PI / 2);
+      addMesh(g, pupilGeo, pupilMaterial, 'eyes_pupils', sys, {
+        position: [eyeX, eyeY, eyeZ + 0.0114],
+      });
+
+      // Optic Nerve (CN II) sweeping posteriorly from globe to optic chiasm
+      const opticCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(eyeX, eyeY, eyeZ - 0.009),
+        new THREE.Vector3(side * 0.018, eyeY - 0.004, 0.022),
+        new THREE.Vector3(0, 1.638, 0.005), // Optic Chiasm above pituitary!
+      ]);
+      addMesh(g, new THREE.TubeGeometry(opticCurve, 12, 0.0024, 7, false), nerveMaterial, 'eyes_pupils', sys);
+    }
+
+    // --- 6F. Special Senses: Bilateral Ears, Tympanic Membrane & Vestibular Cochlea ---
+    for (const side of [-1, 1]) {
+      const earY = 1.635;
+      const earZ = -0.015;
+
+      // External Auditory Canal leading inward through temporal bone
+      const canalCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.072, earY, earZ),
+        new THREE.Vector3(side * 0.056, earY + 0.002, earZ - 0.002),
+      ]);
+      addMesh(g, new THREE.TubeGeometry(canalCurve, 8, 0.0042, 8, false), cartilageMaterial, 'ears_tympanic', sys);
+
+      // Angled Pearlescent Tympanic Membrane (eardrum — blast injury sentinel!)
+      const tympGeo = new THREE.CircleGeometry(0.0054, 16);
+      tympGeo.rotateY(side * Math.PI * 0.5);
+      addMesh(g, tympGeo, tympanicMaterial, 'ears_tympanic', sys, {
+        position: [side * 0.055, earY + 0.002, earZ - 0.002],
+        rotation: [0, 0, side * 0.35],
+      });
+
+      // Inner Ear Vestibular Semicircular Canal + Cochlea + CN VIII
+      const semiGeo = new THREE.TorusGeometry(0.0048, 0.0012, 6, 16);
+      addMesh(g, semiGeo, nerveMaterial, 'ears_tympanic', sys, {
+        position: [side * 0.045, earY + 0.005, earZ - 0.005],
+        rotation: [0.3, side * 0.5, 0],
+      });
+      const cochleaGeo = new THREE.SphereGeometry(0.0042, 10, 8);
+      addMesh(g, cochleaGeo, tympanicMaterial, 'ears_tympanic', sys, {
+        position: [side * 0.042, earY, earZ + 0.002],
+      });
+      const cn8Curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.042, earY, earZ - 0.002),
+        new THREE.Vector3(side * 0.014, 1.615, -0.022), // Pons junction
+      ]);
+      addMesh(g, new THREE.TubeGeometry(cn8Curve, 8, 0.0018, 6, false), nerveMaterial, 'ears_tympanic', sys);
     }
   })();
 
@@ -3702,25 +4406,252 @@ export function buildFullBody3D(gender = 'male') {
   rootGroup.add(slicePlane);
 
   // =========================================================================
-  // 8. Thorough Memory Cleanup (dispose)
+  // 8. 3D CLINICAL PATHOLOGY OVERLAYS (Keyed by PATHOLOGY_OVERLAYS IDs)
+  // =========================================================================
+  const pathologyGroup = new THREE.Group();
+  pathologyGroup.name = 'pathology_overlays_group';
+  pathologyGroup.userData = { isPathologyGroup: true };
+  const pathologyOverlays = {};
+
+  function createPathologyMat(colorHex, emissiveHex, opacity = 0.62, emissiveIntensity = 1.15) {
+    return trackMat(
+      new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: emissiveHex,
+        emissiveIntensity,
+        roughness: 0.24,
+        metalness: 0.08,
+        transparent: opacity < 0.99,
+        opacity,
+        depthWrite: opacity >= 0.95,
+        side: THREE.DoubleSide,
+      })
+    );
+  }
+
+  function addPathologyMesh(group, geo, mat, opts = {}) {
+    trackGeo(geo);
+    const mesh = new THREE.Mesh(geo, mat);
+    if (opts.position) mesh.position.set(...opts.position);
+    if (opts.rotation) mesh.rotation.set(...opts.rotation);
+    if (opts.scale) mesh.scale.set(...opts.scale);
+    mesh.renderOrder = opts.renderOrder ?? 14;
+    mesh.userData = { isPathologyOverlay: true };
+    group.add(mesh);
+    return mesh;
+  }
+
+  // 8.1 Tension Pneumothorax (Right hemithorax trapped air pocket + collapsed lung + mediastinal shift arrows)
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_tension_pneumothorax';
+    pg.visible = false;
+    const airPocketMat = createPathologyMat(0x38bdf8, 0x0284c7, 0.34, 1.35);
+    const alertMat = createPathologyMat(0xef4444, 0xdc2626, 0.86, 1.45);
+    const collapsedLungMat = createPathologyMat(0x7f1d1d, 0x991b1b, 0.85, 0.85);
+
+    // Expanding pressurized pleural air pocket on patient RIGHT (-X)
+    const airGeo = new THREE.SphereGeometry(0.088, 22, 18);
+    airGeo.scale(0.86, 1.45, 0.92);
+    addPathologyMesh(pg, airGeo, airPocketMat, { position: [-0.092, 1.285, 0.008] });
+
+    // Compressed / collapsed right lung silhouette near hilum
+    const colGeo = new THREE.SphereGeometry(0.038, 16, 14);
+    colGeo.scale(0.75, 1.25, 0.72);
+    addPathologyMesh(pg, colGeo, collapsedLungMat, { position: [-0.044, 1.285, 0.002] });
+
+    // Glowing tension pressure rings pushing mediastinum toward patient LEFT (+X)
+    for (const dy of [-0.045, 0.01, 0.065]) {
+      const coneGeo = new THREE.ConeGeometry(0.011, 0.032, 12);
+      coneGeo.rotateZ(-Math.PI / 2); // Point toward +X (left mediastinal shift!)
+      addPathologyMesh(pg, coneGeo, alertMat, { position: [-0.022, 1.28 + dy, 0.045] });
+    }
+    const tensionRingGeo = new THREE.TorusGeometry(0.078, 0.0045, 10, 36);
+    tensionRingGeo.rotateY(Math.PI / 2);
+    addPathologyMesh(pg, tensionRingGeo, alertMat, { position: [-0.118, 1.285, 0.01] });
+
+    pathologyOverlays.tension_pneumothorax = pg;
+    pathologyGroup.add(pg);
+  }
+
+  // 8.2 Epidural Hematoma (Biconvex crimson temporal lens pressing inward on right hemisphere + shift arrow)
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_epidural_hematoma';
+    pg.visible = false;
+    const hemMat = createPathologyMat(0xdc2626, 0xef4444, 0.84, 1.45);
+    const haloMat = createPathologyMat(0xf97316, 0xea580c, 0.34, 1.2);
+
+    // Classic biconvex (lenticular) epidural clot inside right temporal bone (-X)
+    const lensGeo = new THREE.SphereGeometry(0.034, 20, 16);
+    lensGeo.scale(0.46, 1.08, 1.26);
+    addPathologyMesh(pg, lensGeo, hemMat, { position: [-0.056, 1.662, 0.006] });
+
+    const auraGeo = new THREE.SphereGeometry(0.044, 16, 14);
+    auraGeo.scale(0.54, 1.16, 1.32);
+    addPathologyMesh(pg, auraGeo, haloMat, { position: [-0.055, 1.662, 0.006] });
+
+    // Midline-shift pressure cone pointing medially toward +X
+    const shiftCone = new THREE.ConeGeometry(0.009, 0.028, 10);
+    shiftCone.rotateZ(-Math.PI / 2);
+    addPathologyMesh(pg, shiftCone, hemMat, { position: [-0.014, 1.662, 0.012] });
+
+    pathologyOverlays.epidural_hematoma = pg;
+    pathologyGroup.add(pg);
+  }
+
+  // 8.3 STEMI — LAD Coronary Occlusion & Apical LV Ischemia
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_stemi_lad';
+    pg.visible = false;
+    const clotMat = createPathologyMat(0xf97316, 0xff4500, 0.96, 1.8);
+    const ischMat = createPathologyMat(0x7c2d12, 0xea580c, 0.62, 1.15);
+
+    // Positioned directly over the anterior interventricular sulcus (LAD) on the heart
+    const heartOverlayAnchor = new THREE.Group();
+    heartOverlayAnchor.position.set(0.025, 1.24, 0.032);
+    heartOverlayAnchor.rotation.set(0.14, -0.16, -0.32);
+
+    const clotGeo = new THREE.SphereGeometry(0.0095, 14, 12);
+    addPathologyMesh(heartOverlayAnchor, clotGeo, clotMat, { position: [0.008, -0.004, 0.038] });
+
+    const clotRing = new THREE.TorusGeometry(0.016, 0.0032, 10, 28);
+    addPathologyMesh(heartOverlayAnchor, clotRing, clotMat, { position: [0.008, -0.004, 0.041] });
+
+    // Downstream ischemic apical left ventricular zone
+    const apexPatchGeo = new THREE.SphereGeometry(0.028, 16, 14);
+    apexPatchGeo.scale(0.95, 1.15, 0.72);
+    addPathologyMesh(heartOverlayAnchor, apexPatchGeo, ischMat, { position: [0.018, -0.042, 0.024] });
+
+    pg.add(heartOverlayAnchor);
+    pathologyOverlays.stemi_lad = pg;
+    pathologyGroup.add(pg);
+  }
+
+  // 8.4 Splenic Rupture & Hemoperitoneum (LUQ laceration + expanding crimson intraperitoneal blood pool)
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_splenic_rupture';
+    pg.visible = false;
+    const bleedMat = createPathologyMat(0x991b1b, 0xdc2626, 0.56, 1.1);
+    const tearMat = createPathologyMat(0xf43f5e, 0xe11d48, 0.95, 1.7);
+
+    // Jagged laceration glowing band across spleen (+X LUQ)
+    const tearGeo = new THREE.TorusGeometry(0.032, 0.0042, 8, 24);
+    addPathologyMesh(pg, tearGeo, tearMat, {
+      position: [0.094, 1.072, -0.018],
+      rotation: [0.4, 0.7, 0.2],
+    });
+
+    // Free hemoperitoneum blood pool collecting around spleen & left paracolic gutter
+    const poolGeo1 = new THREE.SphereGeometry(0.068, 18, 14);
+    poolGeo1.scale(0.92, 1.25, 0.86);
+    addPathologyMesh(pg, poolGeo1, bleedMat, { position: [0.086, 1.032, -0.005] });
+
+    const poolGeo2 = new THREE.SphereGeometry(0.056, 16, 12);
+    poolGeo2.scale(1.35, 0.65, 0.85);
+    addPathologyMesh(pg, poolGeo2, bleedMat, { position: [0.025, 0.945, 0.022] });
+
+    pathologyOverlays.splenic_rupture = pg;
+    pathologyGroup.add(pg);
+  }
+
+  // 8.5 Femur Fracture & Deep Thigh Hematoma (Left mid-shaft fracture ring + swelling)
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_femur_fracture';
+    pg.visible = false;
+    const fxMat = createPathologyMat(0xef4444, 0xdc2626, 0.95, 1.75);
+    const hemMat = createPathologyMat(0x991b1b, 0xb91c1c, 0.42, 0.95);
+
+    const fxX = P.hipX * 0.96;
+    const fxY = 0.655;
+
+    // Jagged double fracture rings around left femoral shaft
+    const fxRing1 = new THREE.TorusGeometry(0.034, 0.005, 10, 28);
+    fxRing1.rotateX(Math.PI / 2 + 0.35);
+    addPathologyMesh(pg, fxRing1, fxMat, { position: [fxX, fxY, 0.004] });
+
+    const fxRing2 = new THREE.TorusGeometry(0.034, 0.0042, 10, 28);
+    fxRing2.rotateX(Math.PI / 2 - 0.32);
+    addPathologyMesh(pg, fxRing2, fxMat, { position: [fxX, fxY - 0.012, 0.004] });
+
+    // Expanding hidden compartment hematoma (up to 1.5L blood loss)
+    const thighHemGeo = new THREE.SphereGeometry(0.072, 18, 14);
+    thighHemGeo.scale(0.95, 1.55, 0.96);
+    addPathologyMesh(pg, thighHemGeo, hemMat, { position: [fxX, fxY, 0.008] });
+
+    pathologyOverlays.femur_fracture = pg;
+    pathologyGroup.add(pg);
+  }
+
+  // 8.6 Airway Obstruction / Laryngeal Edema (Glowing bolus + constricting glottic rings)
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_airway_obstruction';
+    pg.visible = false;
+    const obsMat = createPathologyMat(0xa855f7, 0x9333ea, 0.92, 1.65);
+    const edemaMat = createPathologyMat(0xec4899, 0xdb2777, 0.64, 1.25);
+
+    const bolusGeo = new THREE.SphereGeometry(0.0165, 16, 14);
+    addPathologyMesh(pg, bolusGeo, obsMat, { position: [0, 1.496, 0.016] });
+
+    for (const dy of [-0.018, 0, 0.018]) {
+      const ringGeo = new THREE.TorusGeometry(0.024, 0.0038, 10, 28);
+      ringGeo.rotateX(Math.PI / 2);
+      addPathologyMesh(pg, ringGeo, edemaMat, { position: [0, 1.494 + dy, 0.015] });
+    }
+
+    pathologyOverlays.airway_obstruction = pg;
+    pathologyGroup.add(pg);
+  }
+
+  // 8.7 Aortocaval Compression (Gravid uterus compressing abdominal IVC + LUD direction indicator)
+  {
+    const pg = new THREE.Group();
+    pg.name = 'pathology_aortocaval_compression';
+    pg.visible = false;
+    const compMat = createPathologyMat(0xec4899, 0xdb2777, 0.92, 1.65);
+    const ludMat = createPathologyMat(0x22d3ee, 0x06b6d4, 0.88, 1.4);
+
+    // Compression rings directly pinching abdominal IVC at y ≈ 0.97..1.04
+    for (const cy of [0.975, 1.005, 1.035]) {
+      const pinchRing = new THREE.TorusGeometry(0.019, 0.0038, 10, 26);
+      pinchRing.rotateX(Math.PI / 2);
+      addPathologyMesh(pg, pinchRing, compMat, { position: [-0.019, cy, -0.032] });
+    }
+
+    // Posteriorly-directed uterine pressure vector arrow onto IVC
+    const pressCone = new THREE.ConeGeometry(0.012, 0.034, 12);
+    pressCone.rotateX(-Math.PI / 2); // Points toward -Z (posteriorly onto IVC)
+    addPathologyMesh(pg, pressCone, compMat, { position: [-0.018, 1.005, 0.014] });
+
+    // Cyan Left Uterine Displacement (LUD) rescue arrow pointing toward patient LEFT (+X)
+    const ludCone = new THREE.ConeGeometry(0.013, 0.038, 12);
+    ludCone.rotateZ(-Math.PI / 2); // Points toward +X (patient left!)
+    addPathologyMesh(pg, ludCone, ludMat, { position: [0.068, 0.985, 0.095] });
+
+    pathologyOverlays.aortocaval_compression = pg;
+    pathologyGroup.add(pg);
+  }
+
+  rootGroup.add(pathologyGroup);
+
+  // =========================================================================
+  // 9. Thorough Memory Cleanup (dispose — safe against cloned viewport materials)
   // =========================================================================
   function dispose() {
     rootGroup.traverse((obj) => {
-      if (obj.isMesh) {
-        if (obj.geometry) trackedGeometries.add(obj.geometry);
-        if (obj.material) {
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => trackedMaterials.add(m));
-          } else {
-            trackedMaterials.add(obj.material);
-          }
-        }
+      if (obj.isMesh && obj.geometry) {
+        trackedGeometries.add(obj.geometry);
       }
     });
 
     trackedTextures.forEach((tex) => {
       if (tex && typeof tex.dispose === 'function') tex.dispose();
     });
+    // Only dispose builder-owned materials (cloned materials are disposed by Atlas3DViewport)
     trackedMaterials.forEach((mat) => {
       if (mat && typeof mat.dispose === 'function') mat.dispose();
     });
@@ -3740,6 +4671,8 @@ export function buildFullBody3D(gender = 'male') {
     slicePlane,
     clickableMeshes,
     animatedRefs,
+    pathologyGroup,
+    pathologyOverlays,
     dispose,
   };
 }
