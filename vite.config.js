@@ -27,6 +27,18 @@ export default defineConfig({
           if (id.includes('/src/components/atlas3d/HumanBody3DBuilder')) {
             return 'atlas-3d-builder';
           }
+          if (id.includes('/src/content/systems/neuroCardioRespArticles')) {
+            return 'content-neuro-cardio-resp';
+          }
+          if (id.includes('/src/content/systems/digestUrinaryEndoReproArticles')) {
+            return 'content-digest-urinary-endo-repro';
+          }
+          if (id.includes('/src/content/systems/musculoSkeletalLymphSkinArticles')) {
+            return 'content-musculo-lymph-skin';
+          }
+          if (id.includes('/src/content/guidedJourneysAndCompare')) {
+            return 'content-journeys-compare';
+          }
         },
       },
     },

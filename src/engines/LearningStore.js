@@ -72,6 +72,78 @@ export const CURRICULUM_TRACKS = [
   },
 ];
 
+export const DOMAIN_CURRICULUM_TRACKS = {
+  anatomy: [
+    {
+      id: 'anatomy_fundamentals',
+      domain: 'anatomy',
+      level: 1,
+      nameHe: 'אנטומיה יסודית — 12 מערכות הגוף',
+      shortHe: 'אנטומיה יסודית',
+      color: '#38bdf8',
+      description:
+        'היכרות מסודרת עם 12 מערכות הגוף, אטלס תלת-ממדי של 110+ איברים, מבנה רקמות ומיקרו-אנטומיה, מסעות 3D מודרכים והשוואות צד-לצד.',
+      passThreshold: 75,
+    },
+    {
+      id: 'anatomy_academic',
+      domain: 'anatomy',
+      level: 2,
+      nameHe: 'אנטומיה אקדמית — טופוגרפיה, עצבוב והיסטולוגיה',
+      shortHe: 'אנטומיה אקדמית',
+      color: '#818cf8',
+      description:
+        'מאמרי עומק אקדמיים ב-8 פרקים: גבולות אנטומיים, אספקת דם ולימפה, עצבוב, היסטולוגיה תאית, שונות גיל/מין וחתכי CT/MRI אקסיאליים.',
+      passThreshold: 85,
+    },
+  ],
+  physiology: [
+    {
+      id: 'physiology_core',
+      domain: 'physiology',
+      level: 1,
+      nameHe: 'פיזיולוגיה של גוף האדם — 6 מעבדות תפקודיות',
+      shortHe: 'פיזיולוגיה יסודית',
+      color: '#2dd4bf',
+      description:
+        'מנגנוני הפעולה התקינים של הלב (Wiggers & Frank-Starling), נשימה וחילוף גזים, כליה ונפרון, פוטנציאל פעולה עצבי, משוב אנדוקריני והמטולוגיה.',
+      passThreshold: 75,
+    },
+    {
+      id: 'physiology_advanced',
+      domain: 'physiology',
+      level: 2,
+      nameHe: 'פיזיולוגיה מתקדמת — משוואות, עקומות ובקרת הומאוסטזיס',
+      shortHe: 'פיזיולוגיה מתקדמת',
+      color: '#10b981',
+      description:
+        'ניתוח כמותי של משוואת הנדרסון-הסלבאך, אפקט בוהר, ויסות GFR ו-RAAS, מוליכות תעלות יונים והצמדת עירור-התכווצות.',
+      passThreshold: 85,
+    },
+  ],
+  pathology: [
+    {
+      id: 'pathology_clinical',
+      domain: 'pathology',
+      level: 1,
+      nameHe: 'פתולוגיה ואבחון קליני — מנגנוני מחלה, אק״ג והאזנה',
+      shortHe: 'פתולוגיה ואבחון',
+      color: '#f59e0b',
+      description:
+        'הבנת הפער בין פיזיולוגיה תקינה למנגנוני מחלה והלם, פיענוח 9 קצבי אק״ג, האזנה ל-8 קולות לב וריאה וממצאי הדמיה.',
+      passThreshold: 80,
+    },
+  ],
+  first_aid: CURRICULUM_TRACKS.map((t) => ({ ...t, domain: 'first_aid' })),
+};
+
+export const ALL_CURRICULUM_TRACKS = [
+  ...DOMAIN_CURRICULUM_TRACKS.anatomy,
+  ...DOMAIN_CURRICULUM_TRACKS.physiology,
+  ...DOMAIN_CURRICULUM_TRACKS.pathology,
+  ...DOMAIN_CURRICULUM_TRACKS.first_aid,
+];
+
 export const ERROR_TAXONOMY_LABELS = {
   bsi_no_gloves: 'מגע בדם ללא כפפות (BSI)',
   cat_forbidden_zone: 'ניסיון הנחת CAT באזור אסור (צוואר/חזה/בטן)',
@@ -167,15 +239,19 @@ export function scheduleFsrsCard(prevCard, rating, nowMs = Date.now()) {
 // =========================================================================
 function createDefaultLearningState() {
   return {
-    version: 3,
+    version: 4,
     trackId: 'mear',
+    activeDomain: 'anatomy', // 'anatomy' | 'physiology' | 'pathology' | 'first_aid' | 'learning'
+    readingDepth: 'student', // 'basic' | 'student' | 'academic'
+    showClinicalLens: false, // opt-in ONLY; pure anatomy/physiology by default!
     osceExamMode: false,
     preferences: {
       gender: 'male',
       soundMuted: false,
       highContrast: false,
     },
-    history: [], // { id, type, scenarioId, title, score, maxScore, criticalFail, passed, errors, timestamp, durationSec }
+    readArticles: {}, // { [structureId]: { lastReadAt, depth, quizPassed, bestQuizScore } }
+    history: [], // { id, type, domain, scenarioId, title, score, maxScore, criticalFail, passed, errors, timestamp, durationSec }
     sabcdeMastery: {
       S: { passed: 0, total: 0 },
       A: { passed: 0, total: 0 },
@@ -212,6 +288,9 @@ function safeReadStorage() {
       preferences: {
         ...createDefaultLearningState().preferences,
         ...(parsed.preferences || {}),
+      },
+      readArticles: {
+        ...(parsed.readArticles || {}),
       },
     };
   } catch {
@@ -258,9 +337,55 @@ export function resetLearningState() {
 }
 
 export function setCurriculumTrack(trackId) {
-  const exists = CURRICULUM_TRACKS.some((t) => t.id === trackId);
+  const exists = ALL_CURRICULUM_TRACKS.some((t) => t.id === trackId);
   if (!exists) return memoryState;
   memoryState = { ...memoryState, trackId };
+  notify();
+  return memoryState;
+}
+
+const VALID_DOMAINS = ['anatomy', 'physiology', 'pathology', 'first_aid', 'learning'];
+const VALID_READING_DEPTHS = ['basic', 'student', 'academic'];
+
+export function setActiveDomain(domain) {
+  if (!VALID_DOMAINS.includes(domain)) return memoryState;
+  memoryState = { ...memoryState, activeDomain: domain };
+  notify();
+  return memoryState;
+}
+
+export function setReadingDepth(depth) {
+  if (!VALID_READING_DEPTHS.includes(depth)) return memoryState;
+  memoryState = { ...memoryState, readingDepth: depth };
+  notify();
+  return memoryState;
+}
+
+export function setShowClinicalLens(enabled) {
+  memoryState = { ...memoryState, showClinicalLens: Boolean(enabled) };
+  notify();
+  return memoryState;
+}
+
+export function recordArticleRead(structureId, { depth, quizPassed = false, quizScore = null } = {}) {
+  if (!structureId) return memoryState;
+  const prev = memoryState.readArticles[structureId] || {};
+  const nextBest =
+    typeof quizScore === 'number'
+      ? Math.max(prev.bestQuizScore ?? 0, Math.round(quizScore))
+      : prev.bestQuizScore ?? null;
+  memoryState = {
+    ...memoryState,
+    readArticles: {
+      ...memoryState.readArticles,
+      [structureId]: {
+        lastReadAt: Date.now(),
+        depth: depth || memoryState.readingDepth,
+        quizPassed: Boolean(prev.quizPassed || quizPassed),
+        bestQuizScore: nextBest,
+      },
+    },
+  };
   notify();
   return memoryState;
 }
@@ -282,7 +407,7 @@ export function updatePreferences(partial) {
 
 export function recordSessionAttempt(entry) {
   const today = new Date().toISOString().slice(0, 10);
-  const track = CURRICULUM_TRACKS.find((t) => t.id === memoryState.trackId) || CURRICULUM_TRACKS[1];
+  const track = ALL_CURRICULUM_TRACKS.find((t) => t.id === memoryState.trackId) || CURRICULUM_TRACKS[1];
   const score = Math.max(0, Math.min(100, Math.round(entry.score || 0)));
   const criticalFail = Boolean(entry.criticalFail);
   const passed = !criticalFail && score >= (entry.passThreshold || track.passThreshold);
