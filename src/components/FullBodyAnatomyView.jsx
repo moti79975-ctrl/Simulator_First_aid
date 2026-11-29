@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Layers, Scan, Crosshair, ZoomIn, User } from 'lucide-react';
+import { Layers, Scan, Crosshair, ZoomIn, User, BookOpen } from 'lucide-react';
 import { ANATOMY_MAP, BODY_REGIONS, FULL_BODY_ORGANS } from '../data/anatomyDatabase';
 import { computeArterialWave } from '../engines/PhysiologyEngine';
 
@@ -18,6 +18,45 @@ const LAYER_PEEL_PRESETS = {
   vein: 84,
   artery: 90,
 };
+
+const PURE_ORGAN_SUMMARIES = {
+  brain: 'מרכז העיבוד, התודעה, התנועה הרצונית והבקרה האוטונומית בתוך חלל הגולגולת — כולל שתי המיספרות, מוחון וגזע המוח.',
+  eyes_pupils: 'איבר הראייה הקולט אור ברשתית ומעביר אותות דרך עצב הראייה (CN II); קוטר האישון מווסת ע"י עצב III והמערכת האוטונומית.',
+  thyroid: 'בלוטה אנדוקרינית בצורת פרפר בקדמת הצוואר המפרישה הורמוני T3/T4 לוויסות חילוף החומרים, בסמיכות לגרון ומיתרי הקול.',
+  carotid: 'עורקי התרדמה והוורידים הג׳וגולריים מובילים דם מחומצן למוח ומנקזים דם ורידי חזרה אל הווריד הנבוב העליון.',
+  trachea: 'צינור הולכת אוויר המחוזק ב-16–20 טבעות סחוס היאליני בצורת C ומתפצל בקרינה לשני סימפונות ראשיים.',
+  heart: 'משאבה שרירית בת 4 מדורים ו-4 מסתמים במדיאסטינום האמצעי הפועמת במנוחה ~72 פעימות לדקה ומזרימה ~5 ליטר דם בדקה.',
+  lungs: 'שתי ריאות ספוגיות בחלל בית החזה (3 אונות בימין, 2 בשמאל) המכילות ~300 מיליון נאדיות לחילוף O₂ ו-CO₂.',
+  aorta: 'העורק האלסטי הגדול ביותר בגוף — יוצא מהחדר השמאלי, מתקשת מעל הלב ויורד לאורך עמוד השדרה לחלוקת דם לכל האיברים.',
+  diaphragm: 'כיפת שריר שלד דקה המפרידה בין חלל החזה לבטן ומייצרת כ-70% משינוי הנפח בשאיפה תחת עצבוב עצב הסרעפת (C3–C5).',
+  liver: 'האיבר הפנימי הגדול ביותר בבטן הימנית העליונה — מווסת גלוקוז, מייצר חלבוני פלזמה ומרה ומסנן דם ממערכת העיכול.',
+  stomach: 'שק שרירי תלת-שכבתי בבטן השמאלית העליונה המפריש HCl ופפסין לפירוק מכני וכימי ראשוני של המזון.',
+  spleen: 'איבר לימפתי עשיר בכלי דם בבטן השמאלית העליונה — מסנן כדוריות דם אדומות ישנות ומשתתף בבקרה חיסונית.',
+  pancreas: 'בלוטה משולבת מאחורי הקיבה: חלק אקסוקריני מפריש אנזימי עיכול וביקרבונט, וחלק אנדוקריני (איי לנגרהנס) מפריש אינסולין וגלוקגון.',
+  kidneys: 'זוג איברים רטרופריטונאליים המכילים כמיליון נפרונים בכל כליה לסינון פלזמה, איזון נוזלים, אלקטרוליטים ו-pH.',
+  abdomen: 'המעי הדק (~6 מ׳, אתר הספיגה העיקרי באמצעות סיסים) והמעי הגס (~1.5 מ׳, ספיגת מים ומיקרוביום) בחלל הצפק.',
+  bladder: 'איבר שריר חלק (Detrusor) באגן הקדמי האוגר שתן מהכליות דרך שני השופכנים ומאפשר התרוקנות מבוקרת.',
+  reproductive: 'מערכת הרבייה האנושית: בנקבה רחם, חצוצרות ושחלות לייצור ביציות והורמוני מין; בזכר ערמונית ואשכים.',
+  skeleton: '206 עצמות השלד הצירי וההיקפי — מסגרת מבנית לתנועה, הגנה על איברים חיוניים, מאגר סידן וייצור תאי דם במח העצם.',
+};
+
+const PURE_QUICK_ORGAN_IDS = [
+  'brain',
+  'thyroid',
+  'trachea',
+  'heart',
+  'lungs',
+  'aorta',
+  'diaphragm',
+  'liver',
+  'stomach',
+  'spleen',
+  'pancreas',
+  'kidneys',
+  'abdomen',
+  'bladder',
+  'skeleton',
+];
 
 /**
  * Coordinates (in logical 540x680 canvas space) for all 18 clickable FULL_BODY_ORGANS
@@ -1094,6 +1133,8 @@ export default function FullBodyAnatomyView({
   activeLayerId = null,
   selectedOrganId = null,
   onSelectOrgan = null,
+  showClinicalLens = false,
+  onOpenDeepArticle = null,
 }) {
   const canvasRef = useRef(null);
   const [peelPct, setPeelPct] = useState(viewContext === 'anatomy' ? 84 : 0);
@@ -1191,8 +1232,8 @@ export default function FullBodyAnatomyView({
       lastTs = ts;
       clock += dt;
 
-      const phys = physiologyRef.current;
-      const interv = interventionsRef.current;
+      const rawPhys = physiologyRef?.current;
+      const interv = interventionsRef?.current || {};
       const st = uiStateRef.current;
       const gnd = genderRef.current || 'male';
       const regId = bodyRegionIdRef.current || 'forearm';
@@ -1201,9 +1242,23 @@ export default function FullBodyAnatomyView({
       const layerHL = activeLayerIdRef.current;
       const organHL = st.activeOrganId || st.hoveredOrganId;
 
-      if (!phys || !interv) return;
+      // Pure Anatomy Mode ALWAYS uses calm resting human physiology (HR 72, RR 14), never a live trauma patient!
+      const phys =
+        isAnatomyMode || !rawPhys
+          ? {
+              hr: 72,
+              rr: 14,
+              pulsePhase: (clock * (72 / 60)) % 1,
+              bloodLossPct: 0,
+              avpu: 'A',
+              arterialRate: 0,
+              venousRate: 0,
+              bloodLostMl: 0,
+              bleedingStopped: true,
+            }
+          : rawPhys;
 
-      const breathHz = Math.max(0.15, (phys.rr || 15) / 60);
+      const breathHz = Math.max(0.15, (phys.rr || 14) / 60);
       const breathOffset = Math.sin(clock * Math.PI * 2 * breathHz);
       const pallor = isAnatomyMode
         ? 0
@@ -1502,55 +1557,47 @@ export default function FullBodyAnatomyView({
         ctx.restore();
       }
 
-      // 5. CLICKABLE BODY REGION HOTSPOTS (with non-occluding outer leader pills!)
-      Object.values(BODY_REGIONS).forEach((reg) => {
-        const { px, py, rx, ry } = getRegionPillPos(reg, gnd);
-        const isActive = reg.id === regId;
-        const isCentral = !reg.isLimb;
+      // 5. CLICKABLE TRAUMA WOUND REGION HOTSPOTS (ONLY in trauma/cases mode — NEVER in pure anatomy mode!)
+      if (!isAnatomyMode) {
+        Object.values(BODY_REGIONS).forEach((reg) => {
+          const { px, py, rx, ry } = getRegionPillPos(reg, gnd);
+          const isActive = reg.id === regId;
 
-        ctx.save();
-        // Subtle leader line from offset pill to region marker
-        ctx.strokeStyle = isActive ? 'rgba(248, 113, 113, 0.72)' : 'rgba(148, 163, 184, 0.42)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(rx, ry);
-        ctx.stroke();
+          ctx.save();
+          // Subtle leader line from offset pill to region marker
+          ctx.strokeStyle = isActive ? 'rgba(248, 113, 113, 0.72)' : 'rgba(148, 163, 184, 0.42)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(rx, ry);
+          ctx.stroke();
 
-        // In anatomy mode, keep central region dots minimal so organs stay clean & unoccluded
-        const dotR = isAnatomyMode && isCentral ? (isActive ? 4.2 : 3.0) : isActive ? 5.5 : 4.2;
-        ctx.fillStyle = isActive
-          ? isAnatomyMode
-            ? '#38bdf8'
-            : '#ef4444'
-          : 'rgba(56, 189, 248, 0.85)';
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        ctx.arc(rx, ry, dotR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+          const dotR = isActive ? 5.5 : 4.2;
+          ctx.fillStyle = isActive ? '#ef4444' : 'rgba(56, 189, 248, 0.85)';
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(rx, ry, dotR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
 
-        // Compact Hebrew pill placed cleanly outside the torso
-        ctx.font = 'bold 10px "Segoe UI", Arial';
-        const tw = ctx.measureText(reg.shortHe).width;
-        ctx.fillStyle = isActive
-          ? isAnatomyMode
-            ? 'rgba(14, 116, 144, 0.94)'
-            : 'rgba(185, 28, 28, 0.92)'
-          : 'rgba(10, 17, 32, 0.86)';
-        ctx.strokeStyle = isActive ? (isAnatomyMode ? '#7dd3fc' : '#fca5a5') : 'rgba(148, 163, 184, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(px - tw / 2 - 6, py - 9.5, tw + 12, 19, 9);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#f8fafc';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(reg.shortHe, px, py);
-        ctx.restore();
-      });
+          // Compact Hebrew pill placed cleanly outside the torso
+          ctx.font = 'bold 10px "Segoe UI", Arial';
+          const tw = ctx.measureText(reg.shortHe).width;
+          ctx.fillStyle = isActive ? 'rgba(185, 28, 28, 0.92)' : 'rgba(10, 17, 32, 0.86)';
+          ctx.strokeStyle = isActive ? '#fca5a5' : 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(px - tw / 2 - 6, py - 9.5, tw + 12, 19, 9);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(reg.shortHe, px, py);
+          ctx.restore();
+        });
+      }
 
       // Active Layer visual badge in Anatomy Lab when a tissue layer is selected
       if (layerHL && ANATOMY_MAP[layerHL]) {
@@ -1630,38 +1677,27 @@ export default function FullBodyAnatomyView({
     const { x, y } = pt;
     const isAnatomy = viewContext === 'anatomy';
 
-    // 1. Check outer floating pill badges first (located cleanly outside torso margins)
-    for (const reg of Object.values(BODY_REGIONS)) {
-      const { px, py } = getRegionPillPos(reg, gender);
-      if (Math.abs(x - px) < 42 && Math.abs(y - py) < 13) {
-        setClickedOrgan(null);
-        onSelectBodyRegion(reg.id);
-        return;
-      }
-    }
-
     if (isAnatomy) {
-      // Anatomy Lab: ALWAYS prioritize all 18 internal organs so nothing occludes them!
+      // Pure Anatomy Mode: 100% pure 18-organ selection without trauma region hijack!
       const organHit = hitTestAll18Organs(x, y, gender);
       if (organHit) {
         setClickedOrgan(organHit);
         onSelectOrgan?.(organHit);
-        return;
-      }
-      // Fallback: limb hotspots
-      for (const reg of Object.values(BODY_REGIONS)) {
-        if (!reg.isLimb) continue;
-        const pos = reg.bodyPos[gender] || reg.bodyPos.male;
-        if (Math.hypot(x - pos.x * W, y - pos.y * H) < 28) {
-          setClickedOrgan(null);
-          onSelectBodyRegion(reg.id);
-          return;
-        }
       }
       return;
     }
 
-    // Cases mode: Limb hotspots stay easy to click; central region dots have a tight 13px radius so organs remain clickable!
+    // Trauma / Cases mode: Check outer floating region pill badges first
+    for (const reg of Object.values(BODY_REGIONS)) {
+      const { px, py } = getRegionPillPos(reg, gender);
+      if (Math.abs(x - px) < 42 && Math.abs(y - py) < 13) {
+        setClickedOrgan(null);
+        onSelectBodyRegion?.(reg.id);
+        return;
+      }
+    }
+
+    // Trauma / Cases mode: Limb hotspots stay easy to click; central region dots have a tight 13px radius so organs remain clickable!
     for (const reg of Object.values(BODY_REGIONS)) {
       const pos = reg.bodyPos[gender] || reg.bodyPos.male;
       const rx = pos.x * W;
@@ -1669,7 +1705,7 @@ export default function FullBodyAnatomyView({
       const hitRadius = reg.isLimb ? 28 : 13;
       if (Math.hypot(x - rx, y - ry) < hitRadius) {
         setClickedOrgan(null);
-        onSelectBodyRegion(reg.id);
+        onSelectBodyRegion?.(reg.id);
         return;
       }
     }
@@ -1697,14 +1733,14 @@ export default function FullBodyAnatomyView({
             <button
               type="button"
               className={gender === 'male' ? 'active' : ''}
-              onClick={() => onChangeGender('male')}
+              onClick={() => onChangeGender?.('male')}
             >
               👨 זכר
             </button>
             <button
               type="button"
               className={gender === 'female' ? 'active' : ''}
-              onClick={() => onChangeGender('female')}
+              onClick={() => onChangeGender?.('female')}
             >
               👩 נקבה
             </button>
@@ -1717,9 +1753,11 @@ export default function FullBodyAnatomyView({
           >
             <Scan size={12} /> עדשת X-Ray חיה
           </button>
-          <button type="button" className="mini-chip xray-accent" onClick={onSwitchToMacro}>
-            <ZoomIn size={12} /> תקריב 10 שכבות לפצע
-          </button>
+          {!isAnatomyMode && onSwitchToMacro && (
+            <button type="button" className="mini-chip xray-accent" onClick={onSwitchToMacro}>
+              <ZoomIn size={12} /> תקריב 10 שכבות לפצע
+            </button>
+          )}
         </div>
       </div>
 
@@ -1760,69 +1798,158 @@ export default function FullBodyAnatomyView({
           onClick={handleCanvasClick}
         />
 
-        {/* Floating Region Info Overlay */}
-        <div className="fullbody-region-card">
-          <div
-            style={{
-              fontSize: '0.75rem',
-              fontWeight: 800,
-              color: isAnatomyMode ? '#7dd3fc' : '#fca5a5',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 5,
-            }}
-          >
-            <Crosshair size={13} /> {isAnatomyMode ? 'אזור אנטומי נבחר:' : 'מוקד פציעה פעיל:'} {activeRegion.nameHe}
+        {/* Floating Guide / Region Overlay (Pure Anatomy vs Trauma Mode) */}
+        {isAnatomyMode ? (
+          <div className="fullbody-region-card">
+            <div
+              style={{
+                fontSize: '0.75rem',
+                fontWeight: 800,
+                color: '#7dd3fc',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <Layers size={13} /> חקירת גוף האדם — 18 איברים ו-10 שכבות
+            </div>
+            <div style={{ fontSize: '0.69rem', color: '#86efac', marginTop: 3, fontWeight: 700 }}>
+              פיזיולוגיית מנוחה תקינה • דופק 72 BPM • נשימה 14/דק׳
+            </div>
+            <div style={{ fontSize: '0.69rem', color: '#94a3b8', marginTop: 2 }}>
+              לחץ על כל איבר בגוף (מוח, לב, ריאות, כבד, קיבה, כליות, לבלב...) או הפעל עדשת X-Ray חיה.
+            </div>
+            {onOpenXRay && (
+              <button
+                type="button"
+                className="mini-chip xray-accent"
+                style={{ marginTop: 6, width: '100%', justifyContent: 'center' }}
+                onClick={() => onOpenXRay(activeLayerId || 'artery')}
+              >
+                <Scan size={12} /> פתח סורק אנטומי גוף מלא (X-Ray)
+              </button>
+            )}
           </div>
-          <div style={{ fontSize: '0.7rem', color: '#cbd5e1', marginTop: 3 }}>
-            <strong>כלי דם:</strong> {activeRegion.arteryNameHe} ({activeRegion.arteryLatin})
+        ) : (
+          <div className="fullbody-region-card">
+            <div
+              style={{
+                fontSize: '0.75rem',
+                fontWeight: 800,
+                color: '#fca5a5',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <Crosshair size={13} /> מוקד פציעה פעיל: {activeRegion.nameHe}
+            </div>
+            <div style={{ fontSize: '0.7rem', color: '#cbd5e1', marginTop: 3 }}>
+              <strong>כלי דם:</strong> {activeRegion.arteryNameHe} ({activeRegion.arteryLatin})
+            </div>
+            <div style={{ fontSize: '0.69rem', color: '#94a3b8', marginTop: 2 }}>
+              לחץ על תוויות הצד להחלפת אזור פציעה, או על כל איבר פנימי בגוף לחקירה!
+            </div>
+            {onOpenXRay && (
+              <button
+                type="button"
+                className="mini-chip xray-accent"
+                style={{ marginTop: 6, width: '100%', justifyContent: 'center' }}
+                onClick={() => onOpenXRay(activeLayerId || 'artery')}
+              >
+                <Scan size={12} /> פתח סורק אנטומי גוף מלא (X-Ray)
+              </button>
+            )}
           </div>
-          <div style={{ fontSize: '0.69rem', color: '#94a3b8', marginTop: 2 }}>
-            {isAnatomyMode
-              ? 'לחץ על כל אחד מ-18 האיברים בגוף (מוח, לב, ריאות, כבד, טחול, כליות, שלפוחית...) ללמידה!'
-              : 'לחץ על תוויות הצד להחלפת אזור פציעה, או על כל איבר פנימי בגוף לחקירה!'}
-          </div>
-          <button
-            type="button"
-            className="mini-chip xray-accent"
-            style={{ marginTop: 6, width: '100%', justifyContent: 'center' }}
-            onClick={() => onOpenXRay(activeLayerId || 'artery')}
-          >
-            <Scan size={12} /> פתח סורק אנטומי גוף מלא (X-Ray)
-          </button>
-        </div>
+        )}
 
         {/* Clicked Organ Quick Fact Card */}
         {clickedOrgan && (
           <div className="fullbody-organ-popup">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6 }}>
               <strong style={{ color: '#7dd3fc', fontSize: '0.8rem' }}>{clickedOrgan.nameHe}</strong>
               <button type="button" className="mini-chip" onClick={() => setClickedOrgan(null)}>✕</button>
             </div>
-            <p style={{ fontSize: '0.73rem', color: '#e2e8f0', marginBottom: 4 }}>{clickedOrgan.summary}</p>
-            <p style={{ fontSize: '0.71rem', color: '#fde68a' }}>🚑 {clickedOrgan.clinicalNote}</p>
+            <p style={{ fontSize: '0.73rem', color: '#e2e8f0', marginBottom: 4 }}>
+              {isAnatomyMode
+                ? PURE_ORGAN_SUMMARIES[clickedOrgan.id] || clickedOrgan.summary
+                : clickedOrgan.summary}
+            </p>
+            {(!isAnatomyMode || showClinicalLens) && clickedOrgan.clinicalNote && (
+              <p style={{ fontSize: '0.71rem', color: '#fde68a', marginBottom: 4 }}>
+                {isAnatomyMode ? '🔗 עדשה קלינית: ' : '🚑 '}
+                {clickedOrgan.clinicalNote}
+              </p>
+            )}
+            {isAnatomyMode && onOpenDeepArticle && clickedOrgan.canonicalId && (
+              <button
+                type="button"
+                className="mini-chip"
+                style={{
+                  marginTop: 4,
+                  width: '100%',
+                  justifyContent: 'center',
+                  background: 'rgba(14, 165, 233, 0.2)',
+                  borderColor: 'rgba(56, 189, 248, 0.5)',
+                  color: '#e0f2fe',
+                  fontWeight: 700,
+                }}
+                onClick={() => onOpenDeepArticle(clickedOrgan.canonicalId)}
+              >
+                <BookOpen size={12} /> פתח מאמר עומק מלא
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Quick Region Switcher Footer */}
-      <div className="fullbody-region-strip">
-        <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700 }}>
-          {isAnatomyMode ? 'בחר אזור גוף ללימוד:' : 'בחר אזור פציעה על הגוף:'}
-        </span>
-        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-          {Object.values(BODY_REGIONS).map((reg) => (
-            <button
-              key={reg.id}
-              type="button"
-              className={`mini-chip ${reg.id === bodyRegionId ? 'on' : ''}`}
-              onClick={() => onSelectBodyRegion(reg.id)}
-            >
-              {reg.nameHe}
-            </button>
-          ))}
+      {/* Footer Strip: Pure Organ Quick Focus in Anatomy Mode; Trauma Wound Region Switcher in Trauma/Cases Mode */}
+      {isAnatomyMode ? (
+        <div className="fullbody-region-strip">
+          <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700 }}>
+            מיקוד מהיר באיברי הגוף:
+          </span>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {PURE_QUICK_ORGAN_IDS.map((orgId) => {
+              const org = FULL_BODY_ORGANS[orgId];
+              if (!org) return null;
+              const isSelected = (selectedOrganId || clickedOrgan?.id) === org.id;
+              return (
+                <button
+                  key={org.id}
+                  type="button"
+                  className={`mini-chip ${isSelected ? 'on' : ''}`}
+                  onClick={() => {
+                    setClickedOrgan(org);
+                    setPeelPct((prev) => Math.max(prev, 84));
+                    onSelectOrgan?.(org);
+                  }}
+                >
+                  {org.nameHe.split(' (')[0]}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="fullbody-region-strip">
+          <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700 }}>
+            בחר אזור פציעה על הגוף:
+          </span>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {Object.values(BODY_REGIONS).map((reg) => (
+              <button
+                key={reg.id}
+                type="button"
+                className={`mini-chip ${reg.id === bodyRegionId ? 'on' : ''}`}
+                onClick={() => onSelectBodyRegion?.(reg.id)}
+              >
+                {reg.nameHe}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

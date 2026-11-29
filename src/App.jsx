@@ -20,6 +20,9 @@ import {
   BookOpen,
   Activity,
   ShieldAlert,
+  FlaskConical,
+  Scale,
+  Link2,
 } from 'lucide-react';
 import { SCENARIOS, BODY_REGIONS, BYSTANDERS_DATA } from './data/anatomyDatabase';
 import { SAMPLE_QUESTIONS, TRAUMA_SAMPLE_ANSWERS } from './data/emergencyMedicalDatabase';
@@ -32,6 +35,9 @@ import {
   getLearningState,
   subscribeLearningState,
   setOsceExamMode,
+  setActiveDomain,
+  setReadingDepth,
+  setShowClinicalLens,
   updatePreferences,
 } from './engines/LearningStore';
 import Scene3DViewport from './components/Scene3DViewport';
@@ -42,13 +48,16 @@ import MedicalMonitor from './components/MedicalMonitor';
 import ToolboxAndProtocol from './components/ToolboxAndProtocol';
 import PhysicalExamPanel from './components/PhysicalExamPanel';
 
-// Lazy-loaded heavy tabs & modals for optimal Vite code splitting
+// Lazy-loaded heavy worlds, tabs & modals for optimal Vite code splitting
 const Anatomy3DAtlasTab = lazy(() => import('./components/atlas3d/Anatomy3DAtlasTab'));
 const AnatomyLabTab = lazy(() => import('./components/AnatomyLabTab'));
+const PurePhysiologyTab = lazy(() => import('./components/PurePhysiologyTab'));
+const PathologyWorkspaceTab = lazy(() => import('./components/PathologyWorkspaceTab'));
 const EmergencyABCTab = lazy(() => import('./components/EmergencyABCTab'));
 const MCITriageTab = lazy(() => import('./components/MCITriageTab'));
-const PhysiologyLabTab = lazy(() => import('./components/PhysiologyLabTab'));
 const LearningHubTab = lazy(() => import('./components/LearningHubTab'));
+const DeepArticleDrawer = lazy(() => import('./components/DeepArticleDrawer'));
+const AnatomyCompareModal = lazy(() => import('./components/AnatomyCompareModal'));
 const AnatomyXRayModal = lazy(() => import('./components/AnatomyXRayModal'));
 const DebriefingReport = lazy(() => import('./components/DebriefingReport'));
 const MdaReportModal = lazy(() => import('./components/MdaReportModal'));
@@ -174,21 +183,76 @@ function LazyFallback({ label = 'טוען מודול...' }) {
   );
 }
 
+const DOMAIN_META = {
+  anatomy: {
+    id: 'anatomy',
+    label: 'אנטומיה',
+    subtitle: 'אנטומיה אנושית טהורה • 12 מערכות (112+ מבנים) • מאמרי עומק ב-8 פרקים • מסעות 3D',
+    logoGradient: 'linear-gradient(135deg, #38bdf8, #4f46e5)',
+    logoShadow: '0 0 18px rgba(56, 189, 248, 0.4)',
+  },
+  physiology: {
+    id: 'physiology',
+    label: 'פיזיולוגיה',
+    subtitle: 'פיזיולוגיה תקינה של גוף האדם • 6 מעבדות אינטראקטיביות • עקומות ומשוואות בזמן אמת',
+    logoGradient: 'linear-gradient(135deg, #2dd4bf, #059669)',
+    logoShadow: '0 0 18px rgba(45, 212, 191, 0.4)',
+  },
+  pathology: {
+    id: 'pathology',
+    label: 'פתולוגיה ואבחון',
+    subtitle: 'פתולוגיה קלינית • 8 מנגנוני מחלה • פתופיזיולוגיית הלם • אטלס אק״ג (9) והאזנה (8)',
+    logoGradient: 'linear-gradient(135deg, #f59e0b, #d97706)',
+    logoShadow: '0 0 18px rgba(245, 158, 11, 0.4)',
+  },
+  first_aid: {
+    id: 'first_aid',
+    label: 'עזרה ראשונה וחירום',
+    subtitle: 'רפואת חירום (מד״א / AHA 2025) • 12+ תרחישי טראומה • 22 מצבי חירום • אר״ן ו-OSCE',
+    logoGradient: 'linear-gradient(135deg, #ef4444, #991b1b)',
+    logoShadow: '0 0 18px rgba(239, 68, 68, 0.42)',
+  },
+  learning: {
+    id: 'learning',
+    label: 'מרכז למידה',
+    subtitle: 'מרכז למידה מופרד-תחומים • מסלולים, כרטיסיות FSRS, תרגילי בזק ומפת שליטה',
+    logoGradient: 'linear-gradient(135deg, #a78bfa, #6366f1)',
+    logoShadow: '0 0 18px rgba(167, 139, 250, 0.4)',
+  },
+};
+
+const TAB_TO_DOMAIN = {
+  atlas3d: 'anatomy',
+  anatomy: 'anatomy',
+  physiology: 'physiology',
+  pathology: 'pathology',
+  cases: 'first_aid',
+  emergency: 'first_aid',
+  mci: 'first_aid',
+  learning: 'learning',
+};
+
+const READING_DEPTH_OPTIONS = [
+  { id: 'basic', label: 'בסיסי' },
+  { id: 'student', label: 'סטודנט' },
+  { id: 'academic', label: 'אקדמי' },
+];
+
 /**
  * src/App.jsx
- * פלטפורמת לימוד וסימולציה מאוחדת לעזרה ראשונה ואנטומיה v3 (7 טאבים):
- * 1. טראומה ודימומים (12 תרחישים + תרחישי מדריך מותאמים + OSCE/PEARLS + MIST 101 + בדיקה פיזיקלית)
- * 2. מצבי חירום ומחלות A-B-C (22 תרחישי מד"א ו-AHA 2025 + סטטוסקופ + OSCE)
- * 3. אר"ן ומיון נפגעים (START / JumpSTART)
- * 4. אטלס 3D מלא (12 מערכות, 112 מבנים, Clipping Planes X/Y/Z, היריון, פתולוגיות, Cutaways וחידון Pin & Identify)
- * 5. אנטומיה 2D (18 איברים + 10 שכבות עומק + מאקרו אזורי)
- * 6. מעבדת פיזיולוגיה ומיקרוסקופ (מנוע מאוחד + Predict-Observe-Explain)
- * 7. מרכז למידה (מסלולי הכשרה 1–4, כרטיסיות FSRS, 4 תרגילי בזק, אנליטיקה וסטודיו מדריכים)
+ * אטלס ומעבדת גוף האדם v4 — 5 עולמות מופרדים לחלוטין:
+ * 1. אנטומיה טהורה (אטלס 3D עם 112+ מבנים, 4 מסעות 3D, אנטומיה 2D ורקמות, סטודיו השוואות ומאמרי עומק ב-8 פרקים)
+ * 2. פיזיולוגיה טהורה (6 מעבדות תפקודיות חיות: לב, נשימה, כליה, נוירופיזיולוגיה, אנדוקרינולוגיה והמטולוגיה)
+ * 3. פתולוגיה ואבחון קליני (8 פתולוגיות, פתופיזיולוגיית הלם, אטלס 9 קצבי אק"ג ו-8 קולות סטטוסקופ)
+ * 4. עזרה ראשונה ורפואת חירום — מד"א (12+ תרחישי טראומה, 22 מצבי חירום A-B-C/AHA 2025, אר"ן START/JumpSTART)
+ * 5. מרכז למידה מופרד-תחומים (מסלולי לימוד, כרטיסיות FSRS נקיות לפי תחום, תרגילי בזק ואנליטיקה)
  */
 export default function App() {
   const [learningState, setLearningState] = useState(() => getLearningState());
   const osceExamMode = Boolean(learningState.osceExamMode);
   const curriculumTrackId = learningState.trackId || 'mear';
+  const readingDepth = learningState.readingDepth || 'student';
+  const showClinicalLens = Boolean(learningState.showClinicalLens);
 
   useEffect(() => {
     return subscribeLearningState((next) => setLearningState({ ...next }));
@@ -203,8 +267,18 @@ export default function App() {
     return merged;
   }, [learningState.customScenarios]);
 
-  const [activeTab, setActiveTab] = useState('cases');
-  const [mountedTabs, setMountedTabs] = useState(() => ({ cases: true }));
+  const initialDomain = learningState.activeDomain || 'anatomy';
+  const initialTab =
+    initialDomain === 'anatomy'
+      ? 'atlas3d'
+      : initialDomain === 'first_aid'
+        ? 'cases'
+        : initialDomain;
+
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [lastAnatomyTab, setLastAnatomyTab] = useState('atlas3d');
+  const [lastFirstAidTab, setLastFirstAidTab] = useState('cases');
+  const [mountedTabs, setMountedTabs] = useState(() => ({ [initialTab]: true }));
   const [gender, setGender] = useState(() => learningState.preferences?.gender || 'male');
   const [caseVisualMode, setCaseVisualMode] = useState('fullbody'); // 'fullbody' | 'macro'
   const [mode, setMode] = useState(() => (osceExamMode ? 'practice' : 'learn'));
@@ -215,10 +289,19 @@ export default function App() {
   const [finished, setFinished] = useState(false);
   const [scene3DExpanded, setScene3DExpanded] = useState(false);
 
-  // Cross-tab launch targets
+  // Cross-world launch targets & global v4 drawers/modals
   const [emergencyTargetCaseId, setEmergencyTargetCaseId] = useState(null);
   const [atlasQuizSeq, setAtlasQuizSeq] = useState(0);
+  const [atlasTargetStructureId, setAtlasTargetStructureId] = useState(null);
+  const [atlasTargetPathologyId, setAtlasTargetPathologyId] = useState(null);
   const [learningSubTab, setLearningSubTab] = useState('tracks');
+  const [learningDomainFilter, setLearningDomainFilter] = useState('all');
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [compareStudyId, setCompareStudyId] = useState(null);
+  const [globalArticle, setGlobalArticle] = useState({ isOpen: false, mode: 'structure', targetId: null });
+
+  const activeDomain = TAB_TO_DOMAIN[activeTab] || 'anatomy';
+  const currentDomainMeta = DOMAIN_META[activeDomain] || DOMAIN_META.anatomy;
 
   const scenario = allTraumaScenarios[scenarioId] || SCENARIOS.arterial_forearm;
   const activeRegionId = scenario.bodyRegionId || 'forearm';
@@ -229,7 +312,7 @@ export default function App() {
   const interventionsRef = useRef(createInitialInterventions());
   const metricsRef = useRef(createInitialMetrics());
   const pausedRef = useRef(false);
-  const activeTabRef = useRef('cases');
+  const activeTabRef = useRef(initialTab);
   const speedRef = useRef(osceExamMode ? 1.0 : 0.7);
   const finishedRef = useRef(false);
   const scenarioRef = useRef(scenario);
@@ -316,7 +399,51 @@ export default function App() {
   const navigateTab = useCallback((nextTab) => {
     setActiveTab(nextTab);
     setMountedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+    if (nextTab === 'atlas3d' || nextTab === 'anatomy') {
+      setLastAnatomyTab(nextTab);
+    } else if (nextTab === 'cases' || nextTab === 'emergency' || nextTab === 'mci') {
+      setLastFirstAidTab(nextTab);
+    }
+    const nextDomain = TAB_TO_DOMAIN[nextTab];
+    if (nextDomain) setActiveDomain(nextDomain);
   }, []);
+
+  const navigateDomain = useCallback(
+    (domainId) => {
+      if (domainId === 'anatomy') {
+        navigateTab(lastAnatomyTab || 'atlas3d');
+      } else if (domainId === 'first_aid') {
+        navigateTab(lastFirstAidTab || 'cases');
+      } else if (domainId === 'physiology') {
+        navigateTab('physiology');
+      } else if (domainId === 'pathology') {
+        navigateTab('pathology');
+      } else if (domainId === 'learning') {
+        navigateTab('learning');
+      }
+    },
+    [lastAnatomyTab, lastFirstAidTab, navigateTab]
+  );
+
+  const openGlobalArticle = useCallback((mode = 'structure', targetId) => {
+    if (!targetId) return;
+    setGlobalArticle({ isOpen: true, mode, targetId });
+  }, []);
+
+  const openCompareStudio = useCallback((studyId = null) => {
+    setCompareStudyId(studyId || null);
+    setCompareModalOpen(true);
+  }, []);
+
+  const handleOpen3DPathology = useCallback(
+    (pathologyId, structureId = null) => {
+      setShowClinicalLens(true);
+      setAtlasTargetPathologyId(pathologyId || null);
+      if (structureId) setAtlasTargetStructureId(structureId);
+      navigateTab('atlas3d');
+    },
+    [navigateTab]
+  );
 
   const showToast = useCallback((text, kind = 'info', duration = 3800) => {
     setToast({ text, kind });
@@ -1141,84 +1268,82 @@ export default function App() {
   const customScenariosList = learningState.customScenarios || [];
 
   return (
-    <div className="app-shell">
-      {/* TOP BAR WITH 7 ACCESSIBLE TABS + GENDER + OSCE & SIMULATION CONTROLS */}
+    <div className={`app-shell domain-${activeDomain}`}>
+      {/* TIER 1: TOP BAR — 5 SEPARATED WORLDS + CONTEXT-SENSITIVE CONTROLS */}
       <header className="topbar">
         <div className="brand">
-          <div className="brand-logo"><Plus size={22} strokeWidth={3} /></div>
+          <div
+            className="brand-logo"
+            style={{
+              background: currentDomainMeta.logoGradient,
+              boxShadow: currentDomainMeta.logoShadow,
+            }}
+          >
+            {activeDomain === 'anatomy' ? (
+              <Dna size={21} strokeWidth={2.4} />
+            ) : activeDomain === 'physiology' ? (
+              <FlaskConical size={20} strokeWidth={2.3} />
+            ) : activeDomain === 'pathology' ? (
+              <Microscope size={20} strokeWidth={2.3} />
+            ) : activeDomain === 'learning' ? (
+              <GraduationCap size={21} strokeWidth={2.3} />
+            ) : (
+              <Plus size={22} strokeWidth={3} />
+            )}
+          </div>
           <div>
-            <div className="brand-title">סימולטור עזרה ראשונה ואנטומיה 3D — מד"א v3</div>
-            <div className="brand-sub">12 מערכות (112 איברים) • 34 תרחישים + אר"ן • FSRS &amp; OSCE</div>
+            <div className="brand-title">אטלס ומעבדת גוף האדם</div>
+            <div className="brand-sub">{currentDomainMeta.subtitle}</div>
           </div>
         </div>
 
-        <nav className="primary-tabs" role="tablist" aria-label="ניווט ראשי">
+        <nav className="primary-tabs v4-domain-nav" role="tablist" aria-label="בחירת תחום לימוד">
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'cases'}
-            className={`primary-tab ${activeTab === 'cases' ? 'active' : ''}`}
-            onClick={() => navigateTab('cases')}
-          >
-            <Stethoscope size={15} />
-            <span>טראומה ({Object.keys(allTraumaScenarios).length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'emergency'}
-            className={`primary-tab abc-tab-btn ${activeTab === 'emergency' ? 'active' : ''}`}
-            onClick={() => navigateTab('emergency')}
-          >
-            <HeartPulse size={15} />
-            <span>מצבי חירום (22)</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'mci'}
-            className={`primary-tab mci-tab-btn ${activeTab === 'mci' ? 'active' : ''}`}
-            onClick={() => navigateTab('mci')}
-          >
-            <Siren size={15} />
-            <span>אר"ן (START)</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'atlas3d'}
-            className={`primary-tab atlas3d-tab-btn ${activeTab === 'atlas3d' ? 'active' : ''}`}
-            onClick={() => navigateTab('atlas3d')}
-          >
-            <Box size={15} />
-            <span>אטלס 3D (112)</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'anatomy'}
-            className={`primary-tab anatomy-tab-btn ${activeTab === 'anatomy' ? 'active' : ''}`}
-            onClick={() => navigateTab('anatomy')}
+            aria-selected={activeDomain === 'anatomy'}
+            className={`primary-tab domain-tab-anatomy ${activeDomain === 'anatomy' ? 'active' : ''}`}
+            onClick={() => navigateDomain('anatomy')}
           >
             <Dna size={15} />
-            <span>אנטומיה 2D</span>
+            <span>אנטומיה</span>
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'physiology'}
-            className={`primary-tab phys-tab-btn ${activeTab === 'physiology' ? 'active' : ''}`}
-            onClick={() => navigateTab('physiology')}
+            aria-selected={activeDomain === 'physiology'}
+            className={`primary-tab domain-tab-physiology ${activeDomain === 'physiology' ? 'active' : ''}`}
+            onClick={() => navigateDomain('physiology')}
+          >
+            <FlaskConical size={15} />
+            <span>פיזיולוגיה (6)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeDomain === 'pathology'}
+            className={`primary-tab domain-tab-pathology ${activeDomain === 'pathology' ? 'active' : ''}`}
+            onClick={() => navigateDomain('pathology')}
           >
             <Microscope size={15} />
-            <span>פיזיולוגיה</span>
+            <span>פתולוגיה ואבחון</span>
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'learning'}
-            className={`primary-tab learning-tab-btn ${activeTab === 'learning' ? 'active' : ''}`}
-            onClick={() => navigateTab('learning')}
+            aria-selected={activeDomain === 'first_aid'}
+            className={`primary-tab domain-tab-firstaid ${activeDomain === 'first_aid' ? 'active' : ''}`}
+            onClick={() => navigateDomain('first_aid')}
+          >
+            <HeartPulse size={15} />
+            <span>עזרה ראשונה וחירום</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeDomain === 'learning'}
+            className={`primary-tab domain-tab-learning ${activeDomain === 'learning' ? 'active' : ''}`}
+            onClick={() => navigateDomain('learning')}
           >
             <BookOpen size={15} />
             <span>מרכז למידה</span>
@@ -1226,7 +1351,47 @@ export default function App() {
         </nav>
 
         <div className="topbar-controls">
-          {osceExamMode && (
+          {/* Reading Depth Switcher — visible in Anatomy, Physiology & Pathology worlds */}
+          {(activeDomain === 'anatomy' || activeDomain === 'physiology' || activeDomain === 'pathology') && (
+            <div className="segmented v4-topbar-depth" title="רמת עומק ההסברים והמאמרים">
+              {READING_DEPTH_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={readingDepth === opt.id}
+                  className={readingDepth === opt.id ? 'active' : ''}
+                  onClick={() => setReadingDepth(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Anatomical Model Gender — visible where 3D/2D/patient models exist */}
+          {activeDomain !== 'learning' && activeDomain !== 'physiology' && (
+            <div className="segmented" title="בחר מין אנטומי של המודל">
+              <button
+                type="button"
+                aria-pressed={gender === 'male'}
+                className={gender === 'male' ? 'active' : ''}
+                onClick={() => handleChangeGender('male')}
+              >
+                👨 זכר
+              </button>
+              <button
+                type="button"
+                aria-pressed={gender === 'female'}
+                className={gender === 'female' ? 'active' : ''}
+                onClick={() => handleChangeGender('female')}
+              >
+                👩 נקבה
+              </button>
+            </div>
+          )}
+
+          {/* OSCE & Simulation Controls — strictly scoped to First Aid world! */}
+          {activeDomain === 'first_aid' && osceExamMode && (
             <button
               type="button"
               className="osce-exam-pill"
@@ -1236,25 +1401,6 @@ export default function App() {
               <ShieldAlert size={13} /> מצב מבחן OSCE
             </button>
           )}
-
-          <div className="segmented" title="בחר מין אנטומי של המודל">
-            <button
-              type="button"
-              aria-pressed={gender === 'male'}
-              className={gender === 'male' ? 'active' : ''}
-              onClick={() => handleChangeGender('male')}
-            >
-              👨 זכר
-            </button>
-            <button
-              type="button"
-              aria-pressed={gender === 'female'}
-              className={gender === 'female' ? 'active' : ''}
-              onClick={() => handleChangeGender('female')}
-            >
-              👩 נקבה
-            </button>
-          </div>
 
           {activeTab === 'cases' && (
             <>
@@ -1314,13 +1460,110 @@ export default function App() {
         </div>
       </header>
 
+      {/* TIER 2: DOMAIN SUB-RIBBON FOR ANATOMY (Pure Anatomy Tools) */}
+      {activeDomain === 'anatomy' && (
+        <div className="v4-subribbon v4-subribbon-anatomy" role="region" aria-label="תתי-מודולים באנטומיה">
+          <div className="v4-subribbon-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'atlas3d'}
+              className={`v4-subtab ${activeTab === 'atlas3d' ? 'active' : ''}`}
+              onClick={() => navigateTab('atlas3d')}
+            >
+              <Box size={15} />
+              <span>אטלס 3D (112+ מבנים) ומסעות מודרכים</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'anatomy'}
+              className={`v4-subtab ${activeTab === 'anatomy' ? 'active' : ''}`}
+              onClick={() => navigateTab('anatomy')}
+            >
+              <Dna size={15} />
+              <span>אנטומיה 2D ו-10 שכבות רקמה</span>
+            </button>
+          </div>
+          <div className="v4-subribbon-actions">
+            <button
+              type="button"
+              className="v4-subaction-btn"
+              onClick={() => openCompareStudio(null)}
+            >
+              <Scale size={14} />
+              <span>השוואה צד-לצד (10 נושאים)</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={showClinicalLens}
+              className={`v4-subaction-btn v4-lens-pill ${showClinicalLens ? 'active' : ''}`}
+              onClick={() => setShowClinicalLens(!showClinicalLens)}
+              title="ברירת המחדל היא אנטומיה טהורה ללא תכני חירום. ניתן להפעיל עדשה קלינית רק לפי בחירה."
+            >
+              <Link2 size={14} />
+              <span>{showClinicalLens ? 'עדשה קלינית: פעילה' : 'מצב אנטומיה טהורה (עדשה קלינית כבויה)'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TIER 2: DOMAIN SUB-RIBBON FOR FIRST AID & EMS (Strictly Scoped to MDA/Trauma/ABC/MCI) */}
+      {activeDomain === 'first_aid' && (
+        <div className="v4-subribbon v4-subribbon-firstaid" role="region" aria-label="מודולי עזרה ראשונה וחירום">
+          <div className="v4-subribbon-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'cases'}
+              className={`v4-subtab ${activeTab === 'cases' ? 'active' : ''}`}
+              onClick={() => navigateTab('cases')}
+            >
+              <Stethoscope size={15} />
+              <span>טראומה ודימומים ({Object.keys(allTraumaScenarios).length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'emergency'}
+              className={`v4-subtab ${activeTab === 'emergency' ? 'active' : ''}`}
+              onClick={() => navigateTab('emergency')}
+            >
+              <HeartPulse size={15} />
+              <span>מצבי חירום A-B-C ו-AHA 2025 (22)</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'mci'}
+              className={`v4-subtab ${activeTab === 'mci' ? 'active' : ''}`}
+              onClick={() => navigateTab('mci')}
+            >
+              <Siren size={15} />
+              <span>אר״ן ומיון נפגעים (START / JumpSTART)</span>
+            </button>
+          </div>
+          <div className="v4-subribbon-actions">
+            <button
+              type="button"
+              aria-pressed={osceExamMode}
+              className={`v4-subaction-btn ${osceExamMode ? 'active-danger' : ''}`}
+              onClick={() => setOsceExamMode(!osceExamMode)}
+            >
+              <ShieldAlert size={14} />
+              <span>{osceExamMode ? 'מצב מבחן OSCE פעיל' : 'הפעל מבחן OSCE'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* =========================================================
-          STATE-PRESERVING LAZY-LOADED TAB PANELS (7 TABS)
+          STATE-PRESERVING LAZY-LOADED WORLD PANELS (5 WORLDS)
           ========================================================= */}
 
-      {/* TAB 4: 3D ATLAS (dedicated WebGL context — mounted when active to keep GPU memory clean) */}
+      {/* WORLD 1A: PURE 3D ANATOMY ATLAS + GUIDED JOURNEYS (dedicated WebGL context) */}
       {activeTab === 'atlas3d' && (
-        <Suspense fallback={<LazyFallback label="טוען אטלס 3D (112 מבנים) + חתכי CT/MRI..." />}>
+        <Suspense fallback={<LazyFallback label="טוען אטלס 3D (112+ מבנים), מסעות מודרכים וחתכי CT/MRI..." />}>
           <Anatomy3DAtlasTab
             gender={gender}
             onChangeGender={handleChangeGender}
@@ -1328,6 +1571,13 @@ export default function App() {
             liveRr={Math.round(physiology.rr)}
             livePhysiology={physiology}
             autoStartQuizSeq={atlasQuizSeq}
+            initialStructureId={atlasTargetStructureId}
+            initialPathologyId={atlasTargetPathologyId}
+            readingDepth={readingDepth}
+            onChangeReadingDepth={setReadingDepth}
+            showClinicalLens={showClinicalLens}
+            onToggleClinicalLens={setShowClinicalLens}
+            onOpenCompareStudio={openCompareStudio}
             onJumpToCase={(targetScId) => {
               const targetSc = allTraumaScenarios[targetScId] || SCENARIOS.arterial_forearm;
               handleStartCaseForRegion(targetSc.bodyRegionId || 'forearm', targetSc.id);
@@ -1337,10 +1587,10 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* TAB 5: 2D ANATOMY LAB (state preserved once visited) */}
+      {/* WORLD 1B: PURE 2D ANATOMY & 10 TISSUE LAYERS */}
       {mountedTabs.anatomy && (
         <div className={activeTab === 'anatomy' ? '' : 'tab-pane-hidden'}>
-          <Suspense fallback={<LazyFallback label="טוען מעבדת אנטומיה 2D..." />}>
+          <Suspense fallback={<LazyFallback label="טוען מעבדת אנטומיה 2D ורקמות..." />}>
             <AnatomyLabTab
               gender={gender}
               onChangeGender={handleChangeGender}
@@ -1349,6 +1599,11 @@ export default function App() {
               physiologyRef={physiologyRef}
               interventionsRef={interventionsRef}
               scenario={scenario}
+              readingDepth={readingDepth}
+              onChangeReadingDepth={setReadingDepth}
+              showClinicalLens={showClinicalLens}
+              onToggleClinicalLens={setShowClinicalLens}
+              onOpenCompareStudio={openCompareStudio}
               onOpenXRayModal={(layerId) => {
                 setXrayLayerId(layerId || 'artery');
                 setXrayOpen(true);
@@ -1360,7 +1615,37 @@ export default function App() {
         </div>
       )}
 
-      {/* TAB 2: 22 CLINICAL EMERGENCIES & AHA 2025 (state preserved once visited) */}
+      {/* WORLD 2: PURE MULTI-SYSTEM HUMAN PHYSIOLOGY (6 INTERACTIVE LABS) */}
+      {mountedTabs.physiology && (
+        <div className={activeTab === 'physiology' ? '' : 'tab-pane-hidden'}>
+          <Suspense fallback={<LazyFallback label="טוען 6 מעבדות פיזיולוגיה תקינה של גוף האדם..." />}>
+            <PurePhysiologyTab
+              readingDepth={readingDepth}
+              onChangeReadingDepth={setReadingDepth}
+              onOpenDeepArticle={(structureId) => openGlobalArticle('structure', structureId)}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* WORLD 3: PATHOLOGY & CLINICAL DIAGNOSTICS (8 PATHOLOGIES, SHOCK LAB, ECG & AUSCULTATION) */}
+      {mountedTabs.pathology && (
+        <div className={activeTab === 'pathology' ? '' : 'tab-pane-hidden'}>
+          <Suspense fallback={<LazyFallback label="טוען מעבדת פתולוגיה, הלם, אק״ג (9) והאזנה (8)..." />}>
+            <PathologyWorkspaceTab
+              readingDepth={readingDepth}
+              onChangeReadingDepth={setReadingDepth}
+              physiologyRef={physiologyRef}
+              livePhysiology={physiology}
+              gender={gender}
+              onOpen3DPathology={handleOpen3DPathology}
+              onLaunchEmergencyPractice={handleLaunchEmergencyCase}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* WORLD 4B: 22 CLINICAL EMERGENCIES & AHA 2025 */}
       {mountedTabs.emergency && (
         <div className={activeTab === 'emergency' ? '' : 'tab-pane-hidden'}>
           <Suspense fallback={<LazyFallback label="טוען 22 תרחישי חירום A-B-C ו-AED..." />}>
@@ -1374,7 +1659,7 @@ export default function App() {
         </div>
       )}
 
-      {/* TAB 3: MASS CASUALTY INCIDENT — START / JUMPSTART TRIAGE */}
+      {/* WORLD 4C: MASS CASUALTY INCIDENT — START / JUMPSTART TRIAGE */}
       {mountedTabs.mci && (
         <div className={activeTab === 'mci' ? '' : 'tab-pane-hidden'}>
           <Suspense fallback={<LazyFallback label="טוען זירת אירוע רב-נפגעים (אר״ן — START/JumpSTART)..." />}>
@@ -1383,21 +1668,13 @@ export default function App() {
         </div>
       )}
 
-      {/* TAB 6: PHYSIOLOGY LAB & MICROSCOPE */}
-      {mountedTabs.physiology && (
-        <div className={activeTab === 'physiology' ? '' : 'tab-pane-hidden'}>
-          <Suspense fallback={<LazyFallback label="טוען מעבדת מיקרוסקופ ופיזיולוגיה..." />}>
-            <PhysiologyLabTab livePhysiology={physiology} gender={gender} />
-          </Suspense>
-        </div>
-      )}
-
-      {/* TAB 7: LEARNING HUB (TRACKS, FSRS, MICRO-DRILLS, ANALYTICS, INSTRUCTOR STUDIO) */}
+      {/* WORLD 5: DOMAIN-SEPARATED LEARNING HUB */}
       {mountedTabs.learning && (
         <div className={activeTab === 'learning' ? '' : 'tab-pane-hidden'}>
-          <Suspense fallback={<LazyFallback label="טוען מרכז למידה, כרטיסיות FSRS וסטודיו מדריכים..." />}>
+          <Suspense fallback={<LazyFallback label="טוען מרכז למידה מופרד-תחומים וכרטיסיות FSRS..." />}>
             <LearningHubTab
               initialSubTab={learningSubTab}
+              initialDomain={learningDomainFilter}
               onLaunchTrauma={(scId) => {
                 const target = allTraumaScenarios[scId] || SCENARIOS.arterial_forearm;
                 handleStartCaseForRegion(target.bodyRegionId || 'forearm', target.id);
@@ -1408,12 +1685,15 @@ export default function App() {
                 setAtlasQuizSeq((n) => n + 1);
                 navigateTab('atlas3d');
               }}
+              onOpenAnatomyLab={() => navigateTab('anatomy')}
+              onOpenPhysiologyLab={() => navigateTab('physiology')}
+              onOpenPathology={() => navigateTab('pathology')}
             />
           </Suspense>
         </div>
       )}
 
-      {/* TAB 1: TRAUMA & BLEEDING SIMULATOR (12 BUILT-IN + CUSTOM SCENARIOS) */}
+      {/* WORLD 4A: TRAUMA & BLEEDING SIMULATOR (12 BUILT-IN + CUSTOM SCENARIOS) */}
       <div className={activeTab === 'cases' ? '' : 'tab-pane-hidden'}>
         <section className="protocol-bar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1797,8 +2077,39 @@ export default function App() {
             onOpenLearningHub={(targetSub = 'fsrs') => {
               setDebriefOpen(false);
               setLearningSubTab(targetSub);
+              setLearningDomainFilter('first_aid');
               navigateTab('learning');
             }}
+          />
+        </Suspense>
+      )}
+
+      {/* GLOBAL v4 DEEP TEXTBOOK ARTICLE DRAWER (opened from Pure Physiology / cross-links) */}
+      {globalArticle.isOpen && (
+        <Suspense fallback={null}>
+          <DeepArticleDrawer
+            isOpen={globalArticle.isOpen}
+            mode={globalArticle.mode}
+            targetId={globalArticle.targetId}
+            readingDepth={readingDepth}
+            onChangeReadingDepth={setReadingDepth}
+            showClinicalLens={showClinicalLens}
+            onToggleClinicalLens={setShowClinicalLens}
+            onSelectStructure={(nextStructureId) =>
+              setGlobalArticle({ isOpen: true, mode: 'structure', targetId: nextStructureId })
+            }
+            onClose={() => setGlobalArticle((prev) => ({ ...prev, isOpen: false }))}
+          />
+        </Suspense>
+      )}
+
+      {/* GLOBAL v4 SIDE-BY-SIDE ANATOMY & PHYSIOLOGY COMPARE STUDIO */}
+      {compareModalOpen && (
+        <Suspense fallback={null}>
+          <AnatomyCompareModal
+            isOpen={compareModalOpen}
+            initialStudyId={compareStudyId}
+            onClose={() => setCompareModalOpen(false)}
           />
         </Suspense>
       )}

@@ -1820,8 +1820,245 @@ body {
   }
 }
 
+/* =====================================================================
+   v4.0 — 5-WORLD DOMAIN ARCHITECTURE, DEEP READER, COMPARE STUDIO & LABS
+   ===================================================================== */
+
+.v4-domain-nav .domain-tab-anatomy.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(99, 102, 241, 0.25));
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+.v4-domain-nav .domain-tab-physiology.active {
+  background: linear-gradient(135deg, rgba(45, 212, 191, 0.24), rgba(16, 185, 129, 0.22));
+  border-color: rgba(45, 212, 191, 0.65);
+  color: #ccfbf1;
+}
+.v4-domain-nav .domain-tab-pathology.active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(217, 119, 6, 0.22));
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fef3c7;
+}
+.v4-domain-nav .domain-tab-firstaid.active {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.26), rgba(185, 28, 28, 0.24));
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+}
+.v4-domain-nav .domain-tab-learning.active {
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.26), rgba(99, 102, 241, 0.24));
+  border-color: rgba(167, 139, 250, 0.65);
+  color: #ede9fe;
+}
+
+.v4-topbar-depth button {
+  font-size: 0.75rem;
+  padding: 4px 9px;
+}
+
+/* Tier-2 Domain Sub-Ribbon */
+.v4-subribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 16px;
+  background: rgba(15, 23, 42, 0.88);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.v4-subribbon-anatomy {
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.1), rgba(15, 23, 42, 0.92), rgba(99, 102, 241, 0.1));
+}
+.v4-subribbon-firstaid {
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.1), rgba(15, 23, 42, 0.92), rgba(245, 158, 11, 0.08));
+}
+
+.v4-subribbon-tabs,
+.v4-subribbon-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.v4-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.7);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.v4-subtab:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #fff;
+}
+.v4-subtab.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #f0f9ff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+}
+.v4-subribbon-firstaid .v4-subtab.active {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fef2f2;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.18);
+}
+
+.v4-subaction-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.v4-subaction-btn:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+.v4-lens-pill {
+  border-color: rgba(45, 212, 191, 0.35);
+  color: #99f6e4;
+}
+.v4-lens-pill.active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.7);
+  color: #fde68a;
+}
+.v4-subaction-btn.active-danger {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+}
+
+/* Learning Hub Domain Filter Bar */
+.lh-domain-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.lh-domain-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lh-domain-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.lh-domain-pill:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+.lh-domain-pill.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #f0f9ff;
+}
+
+/* Deep Article Drawer & Glossary Polish */
+.v4-glossary-term {
+  display: inline;
+  background: rgba(56, 189, 248, 0.13);
+  color: #7dd3fc;
+  border: none;
+  border-bottom: 1.5px dashed rgba(56, 189, 248, 0.75);
+  border-radius: 4px;
+  padding: 0 3px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.v4-glossary-term:hover,
+.v4-glossary-term:focus-visible {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+}
+
+.v4-drawer-backdrop {
+  animation: v4FadeIn 0.18s ease-out;
+}
+@keyframes v4FadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.v4-pure-phys-root,
+.v4-pathology-root {
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.v4-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.v4-compare-table th,
+.v4-compare-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  text-align: right;
+  vertical-align: top;
+  line-height: 1.55;
+}
+
+@media (max-width: 768px) {
+  .v4-subribbon {
+    padding: 8px 10px;
+  }
+  .v4-subtab {
+    font-size: 0.74rem;
+    padding: 5px 9px;
+  }
+  .v4-pure-phys-root,
+  .v4-pathology-root {
+    padding: 10px 8px 18px;
+  }
+  .v4-compare-body {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 @media print {
   .topbar,
+  .v4-subribbon,
   .primary-tabs,
   .global-toast,
   .modal-actions {

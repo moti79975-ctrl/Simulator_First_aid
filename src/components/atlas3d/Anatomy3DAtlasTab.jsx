@@ -11,6 +11,7 @@ import {
   HeartPulse,
   Wind,
   BookOpen,
+  BookMarked,
   AlertTriangle,
   Stethoscope,
   Sparkles,
@@ -29,6 +30,12 @@ import {
   CheckCircle2,
   XCircle,
   ShieldAlert,
+  Compass,
+  Scale,
+  Play,
+  Pause,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   ATLAS_SYSTEMS,
@@ -45,11 +52,116 @@ import {
   PATHOLOGY_OVERLAYS,
   getPinQuizBank,
 } from '../../data/canonicalAnatomyRegistry';
-import { recordSystemQuizAnswer, recordSessionAttempt } from '../../engines/LearningStore';
+import {
+  getLearningState,
+  subscribeLearningState,
+  setReadingDepth as storeSetReadingDepth,
+  setShowClinicalLens as storeSetShowClinicalLens,
+  recordSystemQuizAnswer,
+  recordSessionAttempt,
+} from '../../engines/LearningStore';
+import { GUIDED_3D_JOURNEYS } from '../../content/guidedJourneysAndCompare';
+import { getImmediateArticleSummary } from '../../content/deepContentResolver';
 import Atlas3DViewport from './Atlas3DViewport';
 import AxialSliceViewer from './AxialSliceViewer';
 import MicroAnatomyCutawayModal from './MicroAnatomyCutawayModal';
 import DeepDiveBox from '../DeepDiveBox';
+import DeepArticleDrawer from '../DeepArticleDrawer';
+import AnatomyCompareModal from '../AnatomyCompareModal';
+
+const READING_DEPTH_OPTIONS = [
+  { id: 'basic', label: 'בסיסי' },
+  { id: 'student', label: 'סטודנט' },
+  { id: 'academic', label: 'אקדמי' },
+];
+
+const PURE_ACTIVITY_PRESETS = [
+  { id: 'rest', label: 'מנוחה (72/14)', hr: 72, rr: 14 },
+  { id: 'walk', label: 'הליכה (98/18)', hr: 98, rr: 18 },
+  { id: 'run', label: 'מאמץ (142/28)', hr: 142, rr: 28 },
+];
+
+const TRAUMA_BLEED_RE =
+  /CAT|חוסם עורקים|מד"א|מד״א|101|מע"ר|מע״ר|SABCDE|SAMPLE|AED|דפיברילטור|החייאה|CPR|אפיפן|נלוקסון|אר"ן|טראומה|פצוע|חבלה|דקירה|תאונה|דימום פורץ|הלם|שוק|Chest Seal|עזרה ראשונה|גוף זר נעוץ/i;
+
+function resolvePureStructureSummary(struct, readingDepth) {
+  if (!struct) {
+    return {
+      summary: 'בחר מבנה בגוף ה-3D או בחתך ה-CT לצפייה בהסבר אנטומי ופיזיולוגי מלא.',
+      deepText: '',
+      formula: '',
+      keyFacts: [],
+    };
+  }
+
+  let resolved = null;
+  if (typeof getImmediateArticleSummary === 'function') {
+    try {
+      resolved = getImmediateArticleSummary(struct.id, readingDepth);
+    } catch {
+      resolved = null;
+    }
+  }
+
+  const rawSimple =
+    struct.simpleSummary ||
+    struct.summarySimple ||
+    struct.simpleText ||
+    struct.summary ||
+    '';
+  const rawAnatomy = struct.deepAnatomy || struct.anatomyDeep || '';
+  const rawPhysiology = struct.physiology || struct.physiologyDeep || '';
+  const rawFormula = struct.formulaOrMetric || struct.formula || '';
+
+  if (typeof resolved === 'string' && resolved.trim()) {
+    return {
+      summary: resolved.trim(),
+      deepText: [rawAnatomy, rawPhysiology].filter(Boolean).join('\n\n'),
+      formula: rawFormula,
+      keyFacts: [],
+    };
+  }
+
+  if (resolved && typeof resolved === 'object') {
+    const summary =
+      resolved.summary ||
+      resolved.lead ||
+      resolved.overview ||
+      resolved.simpleSummary ||
+      resolved.text ||
+      rawSimple;
+    const anatomyPart =
+      resolved.anatomy ||
+      resolved.deepAnatomy ||
+      resolved.morphology ||
+      resolved.structure ||
+      rawAnatomy;
+    const physPart =
+      resolved.physiology ||
+      resolved.physiologyDeep ||
+      resolved.function ||
+      rawPhysiology;
+    const formula = resolved.formula || resolved.formulaOrMetric || rawFormula;
+    const keyFacts = Array.isArray(resolved.keyMetrics)
+      ? resolved.keyMetrics
+      : Array.isArray(resolved.keyFacts)
+      ? resolved.keyFacts
+      : [];
+    return {
+      summary,
+      deepText: [anatomyPart, physPart].filter(Boolean).join('\n\n'),
+      formula,
+      keyFacts,
+    };
+  }
+
+  return {
+    summary: rawSimple,
+    deepText: [rawAnatomy, rawPhysiology].filter(Boolean).join('\n\n'),
+    formula: rawFormula,
+    keyFacts: [],
+  };
+}
 
 const FALLBACK_SYSTEMS = [
   { id: 'skin', nameHe: 'עור ומעטפת', color: '#e6b89c', explodeOffsetX: -1.25 },
@@ -91,24 +203,24 @@ const CUTAWAY_LAUNCHERS = [
   { id: 'heart', label: 'לב ומסתמים', icon: '❤️', color: '#ef4444' },
   { id: 'alveoli', label: 'נאדית ריאה', icon: '🫁', color: '#38bdf8' },
   { id: 'nephron', label: 'נפרון הכליה', icon: '💧', color: '#06b6d4' },
-  { id: 'brain', label: 'מוח ו-ICP', icon: '🧠', color: '#c084fc' },
+  { id: 'brain', label: 'מוח ונוזל CSF', icon: '🧠', color: '#c084fc' },
 ];
 
 const DIMORPHISM_HIGHLIGHTS = {
   male: {
-    title: 'דו-צורתיות מינית — אנטומיית זכר (3D)',
+    title: 'דו-צורתיות אנטומית — מודל זכר (3D)',
     bullets: [
       'כתפיים רחבות יותר ביחס לאגן, כלוב צלעות רחב ונפח ריאות ממוצע גבוה יותר (~6 ל׳).',
       'אגן צר וגבוה יותר עם זווית תת-חיקית חדה (~60°–70°) + ערמונית ואשכים.',
-      'נפח דם כולל ממוצע ~5.0 ליטר ומסת שריר שלד גבוהה יותר.',
+      'נפח דם כולל ממוצע ~5.0–5.5 ליטר ומסת שריר שלד גבוהה יותר.',
     ],
   },
   female: {
-    title: 'דו-צורתיות מינית — אנטומיית נקבה (3D)',
+    title: 'דו-צורתיות אנטומית — מודל נקבה (3D)',
     bullets: [
       'אגן רחב ושטוח יותר המותאם ללידה (זווית תת-חיקית >90°) + רחם ושחלות.',
       'כלוב צלעות עדין וכתפיים צרות יותר; זווית Q (ירך-ברך) גדולה מעט יותר.',
-      'נפח דם ממוצע ~4.5 ליטר (ובהיריון עולה ב-40% — אך עם סיכון ללחץ IVC בשכיבה!).',
+      'נפח דם ממוצע ~4.3–4.8 ליטר (ובהיריון עולה בכ-40% להזנת השליה והעובר).',
     ],
   },
 };
@@ -189,28 +301,36 @@ function buildCameraReqForStructure(struct, seq) {
   };
 }
 
-function pickRandomQuizQuestion(pool, excludeId = null) {
+function pickRandomQuizQuestion(pool, excludeId = null, allowClinical = false) {
   if (!pool.length) return null;
   const candidates = pool.length > 1 && excludeId ? pool.filter((q) => q.structureId !== excludeId) : pool;
   const idx = Math.floor(Math.random() * candidates.length);
   const q = candidates[idx];
-  const askClinical = Math.random() < 0.42 && Boolean(q.promptClinical);
+  const canAskDesc = Boolean(q.promptDescription) && Math.random() < 0.42;
+  const canAskClin = allowClinical && Boolean(q.promptClinical) && Math.random() < 0.42;
+  if (allowClinical && canAskClin) {
+    return { ...q, activePrompt: q.promptClinical, promptMode: 'clinical' };
+  }
+  if (!allowClinical && canAskDesc) {
+    return { ...q, activePrompt: q.promptDescription, promptMode: 'function' };
+  }
   return {
     ...q,
-    activePrompt: askClinical ? q.promptClinical : q.promptFind,
-    promptMode: askClinical ? 'clinical' : 'spatial',
+    activePrompt: q.promptFind,
+    promptMode: 'spatial',
   };
 }
 
 /**
  * src/components/atlas3d/Anatomy3DAtlasTab.jsx
- * סטודיו האנטומיה התלת-ממדי המלא v3 (12 מערכות גוף, 112 מבנים קנוניים):
+ * אטלס האנטומיה התלת-ממדי המלא v4 (12 מערכות גוף, 112 מבנים קנוניים — אנטומיה ופיזיולוגיה טהורה כברירת מחדל!):
  * - 6 שכבות תצוגה 3D + פירוק Exploded 3D עם שחזור מצב מדויק
  * - כלי דיסקציה: בידוד מבנה, מצב רוח רפאים (Ghost), הסתרה ושחזור מוסתרים
  * - 3 מישורי חתך WebGL בזמן אמת (Axial Y, Sagittal X, Coronal Z)
- * - מצב היריון >20 שבועות (הדגמת לחץ IVC) + 8 שכבות פתולוגיה קלינית 3D/CT
- * - מודאל מיקרו-אנטומיה מונפש (לב / נאדית ריאה / נפרון / מוח ו-ICP)
- * - חידון "Pin & Identify" אינטראקטיבי על 3D + CT/MRI ואתגר שליפה מהיר 3 סיבובים המקליט ל-LearningStore!
+ * - 4 מסעות 3D מודרכים (31 תחנות) עם הטסת מצלמה אוטומטית וסיור אוטומטי
+ * - מאמרי עומק אקדמיים ב-8 פרקים (3 רמות קריאה) + סטודיו השוואה צד-לצד (10 השוואות)
+ * - מודאל מיקרו-אנטומיה מונפש (לב / נאדית ריאה / נפרון / מוח) + מצב היריון >20 שבועות
+ * - חידון "Pin & Identify" אנטומי טהור על 3D + CT/MRI + עדשה קלינית אופציונלית (כבויה כברירת מחדל)
  */
 export default function Anatomy3DAtlasTab({
   gender = 'male',
@@ -221,7 +341,42 @@ export default function Anatomy3DAtlasTab({
   onJumpToCase,
   onJumpToEmergency,
   autoStartQuizSeq = 0,
+  initialStructureId = null,
+  readingDepth,
+  onChangeReadingDepth,
+  showClinicalLens,
+  onToggleClinicalLens,
+  initialPathologyId = null,
+  onOpenCompareStudio,
 }) {
+  const [storeState, setStoreState] = useState(() => getLearningState());
+  useEffect(() => subscribeLearningState((next) => setStoreState({ ...next })), []);
+
+  const activeReadingDepth = readingDepth || storeState.readingDepth || 'student';
+  const [localClinicalLens, setLocalClinicalLens] = useState(() =>
+    Boolean(initialPathologyId && initialPathologyId !== 'normal')
+  );
+  const activeShowClinicalLens =
+    typeof showClinicalLens === 'boolean' ? showClinicalLens : localClinicalLens;
+
+  const handleReadingDepthChange = useCallback(
+    (nextDepth) => {
+      if (onChangeReadingDepth) onChangeReadingDepth(nextDepth);
+      else storeSetReadingDepth(nextDepth);
+    },
+    [onChangeReadingDepth]
+  );
+
+  const handleToggleClinicalLens = useCallback(
+    (nextVal) => {
+      const target = typeof nextVal === 'boolean' ? nextVal : !activeShowClinicalLens;
+      setLocalClinicalLens(target);
+      if (onToggleClinicalLens) onToggleClinicalLens(target);
+      else storeSetShowClinicalLens(target);
+    },
+    [activeShowClinicalLens, onToggleClinicalLens]
+  );
+
   const systemsList = useMemo(() => {
     const arr = normalizeArray(ATLAS_SYSTEMS, FALLBACK_SYSTEMS);
     return arr.length ? arr : FALLBACK_SYSTEMS;
@@ -274,8 +429,9 @@ export default function Anatomy3DAtlasTab({
     cameraPresetsList[0]?.id || null
   );
 
-  // Snapshot for clean Exploded 3D toggle-off restoration!
+  // Snapshot for clean Exploded 3D & Guided Journey restoration!
   const preExplodeSnapshotRef = useRef(null);
+  const preJourneySnapshotRef = useRef(null);
   const lastCameraRef = useRef({ pos: [0, 1.0, 2.55], target: [0, 0.92, 0] });
 
   // Dissection, Clipping, Pregnancy, Pathology & Cutaway Modal states
@@ -284,29 +440,63 @@ export default function Anatomy3DAtlasTab({
   const [hiddenStructureIds, setHiddenStructureIds] = useState([]);
   const [clippingPlanes, setClippingPlanes] = useState(DEFAULT_CLIPPING);
   const [pregnant, setPregnant] = useState(false);
-  const [pathologyId, setPathologyId] = useState('normal');
+  const [pathologyId, setPathologyId] = useState(
+    initialPathologyId && initialPathologyId !== 'normal' ? initialPathologyId : 'normal'
+  );
   const [cutawayModalTab, setCutawayModalTab] = useState(null); // null | 'heart' | 'alveoli' | 'nephron' | 'brain'
 
+  // Deep Article Drawer & Compare Studio Modal states
+  const [articleDrawer, setArticleDrawer] = useState({
+    isOpen: false,
+    mode: 'structure',
+    targetId: defaultStructureId || 'heart',
+  });
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+
+  // Guided 3D Journeys state (4 journeys, 31 stops)
+  const [journeyPickerOpen, setJourneyPickerOpen] = useState(false);
+  const [activeJourneyId, setActiveJourneyId] = useState(null);
+  const [journeyStopIdx, setJourneyStopIdx] = useState(0);
+  const [journeyAutoTour, setJourneyAutoTour] = useState(false);
+
+  const activeJourney = useMemo(
+    () => GUIDED_3D_JOURNEYS.find((j) => j.id === activeJourneyId) || null,
+    [activeJourneyId]
+  );
+  const currentJourneyStop = activeJourney?.stops?.[journeyStopIdx] || null;
+
   // Selection, Search & 12-Organ-System Filter states
-  const [selectedStructureId, setSelectedStructureId] = useState(defaultStructureId);
+  const [selectedStructureId, setSelectedStructureId] = useState(
+    initialStructureId && structuresById[initialStructureId] ? initialStructureId : defaultStructureId
+  );
   const [hoveredStructureId, setHoveredStructureId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeOrganSystemId, setActiveOrganSystemId] = useState('all');
 
-  // Live 3D Physiology Controls (supports both liveHr/liveRr AND livePhysiology props!)
-  const [syncWithLivePatient, setSyncWithLivePatient] = useState(true);
-  const [manualHr, setManualHr] = useState(76);
-  const [manualRr, setManualRr] = useState(15);
+  // Pure Anatomy Resting Physiology by default (HR 72, RR 14; live patient sync strictly opt-in under Clinical Lens!)
+  const [syncWithLivePatient, setSyncWithLivePatient] = useState(false);
+  const [manualHr, setManualHr] = useState(72);
+  const [manualRr, setManualRr] = useState(14);
 
-  const syncedHrSource = liveHr ?? livePhysiology?.hr ?? 76;
-  const syncedRrSource = liveRr ?? livePhysiology?.rr ?? 15;
+  const syncedHrSource = liveHr ?? livePhysiology?.hr ?? 72;
+  const syncedRrSource = liveRr ?? livePhysiology?.rr ?? 14;
 
-  const effectiveHr = syncWithLivePatient
+  const isLiveSyncEnabled = activeShowClinicalLens && syncWithLivePatient;
+
+  const effectiveHr = isLiveSyncEnabled
     ? Math.max(45, Math.min(180, Math.round(syncedHrSource)))
     : Math.max(45, Math.min(180, manualHr));
-  const effectiveRr = syncWithLivePatient
+  const effectiveRr = isLiveSyncEnabled
     ? Math.max(8, Math.min(44, Math.round(syncedRrSource)))
     : Math.max(8, Math.min(44, manualRr));
+
+  // Turn off pathology overlay & live patient sync whenever Clinical Lens is switched OFF
+  useEffect(() => {
+    if (!activeShowClinicalLens) {
+      setPathologyId('normal');
+      setSyncWithLivePatient(false);
+    }
+  }, [activeShowClinicalLens]);
 
   // Built-in "Pin & Identify" 3D/CT Quiz Mode + Rapid 3-Round Recall Drill
   const [quizState, setQuizState] = useState({
@@ -326,17 +516,36 @@ export default function Anatomy3DAtlasTab({
 
   const pinQuizPool = useMemo(() => {
     const bank = getPinQuizBank();
-    return bank.filter((q) => {
-      const st = structuresById[q.structureId];
-      if (!st) return false;
-      if (st.genderSpecific && st.genderSpecific !== 'both' && st.genderSpecific !== gender) {
-        return false;
-      }
-      return true;
-    });
+    return bank
+      .filter((q) => {
+        const st = structuresById[q.structureId];
+        if (!st) return false;
+        if (st.genderSpecific && st.genderSpecific !== 'both' && st.genderSpecific !== gender) {
+          return false;
+        }
+        return true;
+      })
+      .map((q) => {
+        const st = structuresById[q.structureId];
+        const pureSummary = resolvePureStructureSummary(st, 'basic').summary;
+        const cleanPureDesc =
+          pureSummary && !TRAUMA_BLEED_RE.test(pureSummary)
+            ? `איזה מבנה אנטומי מתאים לתיאור: "${pureSummary}"?`
+            : null;
+        const cleanRawClinical =
+          q.promptClinical && !TRAUMA_BLEED_RE.test(q.promptClinical) ? q.promptClinical : null;
+        return {
+          ...q,
+          promptFind: `אתר וסמן על מודל ה-3D: ${st.nameHe}${st.latin ? ` (${st.latin})` : ''}`,
+          promptDescription: cleanPureDesc || cleanRawClinical,
+          hint: `מערכת: ${q.systemNameHe || st.organSystemId} • אזור אנטומי: ${st.regionHe || 'גוף האדם'}`,
+          pureFact: `${st.nameHe}${st.latin ? ` (${st.latin})` : ''} — ${q.systemNameHe || ''}${st.regionHe ? ` • ${st.regionHe}` : ''}`,
+        };
+      });
   }, [structuresById, gender]);
 
   const effectivePregnant = gender === 'female' && pregnant;
+  const effectivePathologyId = activeShowClinicalLens ? pathologyId : 'normal';
 
   const selectedStructure = selectedStructureId ? structuresById[selectedStructureId] : null;
   const selectedSysId = selectedStructure?.systemId || selectedStructure?.system || null;
@@ -345,8 +554,8 @@ export default function Anatomy3DAtlasTab({
     ? ORGAN_SYSTEMS_MAP?.[selectedStructure.organSystemId]
     : null;
   const activePathology = useMemo(
-    () => PATHOLOGY_OVERLAYS.find((p) => p.id === pathologyId) || PATHOLOGY_OVERLAYS[0],
-    [pathologyId]
+    () => PATHOLOGY_OVERLAYS.find((p) => p.id === effectivePathologyId) || PATHOLOGY_OVERLAYS[0],
+    [effectivePathologyId]
   );
 
   // Resolve nearest Axial CT Level label for HUD badge
@@ -442,7 +651,7 @@ export default function Anatomy3DAtlasTab({
           clickedNameHe: clickedStruct?.nameHe || clickedId,
           expectedNameHe: target.answerNameHe,
           expectedLatin: target.answerLatin,
-          pearl: target.clinicalPearl,
+          pearl: activeShowClinicalLens ? target.clinicalPearl : target.pureFact,
         };
 
         // Check Rapid 3-Round Drill completion
@@ -479,7 +688,7 @@ export default function Anatomy3DAtlasTab({
 
         // Advance immediately on correct answer or keep target visible until user clicks Next on wrong
         if (isCorrect) {
-          const nextQ = pickRandomQuizQuestion(pinQuizPool, target.structureId);
+          const nextQ = pickRandomQuizQuestion(pinQuizPool, target.structureId, activeShowClinicalLens);
           return {
             ...prev,
             round: nextRound,
@@ -500,14 +709,16 @@ export default function Anatomy3DAtlasTab({
         };
       });
     },
-    [structuresById, pinQuizPool]
+    [structuresById, pinQuizPool, activeShowClinicalLens]
   );
 
   // Start Pin & Identify Quiz or Rapid 3-Round Recall Drill
   const startQuizMode = useCallback(
     (mode = 'endless') => {
-      const firstQ = pickRandomQuizQuestion(pinQuizPool);
+      const firstQ = pickRandomQuizQuestion(pinQuizPool, null, activeShowClinicalLens);
       if (!firstQ) return;
+      setActiveJourneyId(null);
+      setJourneyAutoTour(false);
       setIsolatedStructureId(null);
       setHiddenStructureIds([]);
       setPathologyId('normal');
@@ -535,7 +746,7 @@ export default function Anatomy3DAtlasTab({
         startedAtMs: Date.now(),
       });
     },
-    [pinQuizPool]
+    [pinQuizPool, activeShowClinicalLens]
   );
 
   useEffect(() => {
@@ -598,7 +809,7 @@ export default function Anatomy3DAtlasTab({
           },
         };
       }
-      const nextQ = pickRandomQuizQuestion(pinQuizPool, prev.target?.structureId);
+      const nextQ = pickRandomQuizQuestion(pinQuizPool, prev.target?.structureId, activeShowClinicalLens);
       return {
         ...prev,
         round: nextRound,
@@ -606,7 +817,7 @@ export default function Anatomy3DAtlasTab({
         feedback: null,
       };
     });
-  }, [pinQuizPool]);
+  }, [pinQuizPool, activeShowClinicalLens]);
 
   const handleRevealQuizTarget = useCallback(() => {
     const tId = quizState.target?.structureId;
@@ -658,11 +869,13 @@ export default function Anatomy3DAtlasTab({
 
   // Focus & fly camera directly to structure
   const handleFocusStructure = useCallback(
-    (structureId) => {
+    (structureId, options = {}) => {
       const struct = structuresById[structureId];
       if (!struct) return;
       setSelectedStructureId(struct.id);
-      ensureStructureVisible(struct);
+      if (!options.preserveLayers) {
+        ensureStructureVisible(struct);
+      }
 
       const pct = getStructureSlicePct(struct);
       if (pct !== null) {
@@ -678,6 +891,95 @@ export default function Anatomy3DAtlasTab({
     },
     [structuresById, ensureStructureVisible]
   );
+
+  // Deep Article Drawer & Compare Studio launchers
+  const openArticleDrawer = useCallback((mode, targetId) => {
+    if (!targetId) return;
+    setArticleDrawer({ isOpen: true, mode, targetId });
+  }, []);
+
+  const handleOpenCompare = useCallback(() => {
+    if (onOpenCompareStudio) onOpenCompareStudio();
+    else setCompareModalOpen(true);
+  }, [onOpenCompareStudio]);
+
+  // Guided 3D Journeys (4 journeys, 31 stops) — applies layerPreset & flies camera to every stop!
+  const focusJourneyStop = useCallback(
+    (journey, stopIndex) => {
+      if (!journey?.stops?.length) return;
+      const safeIdx = Math.max(0, Math.min(journey.stops.length - 1, stopIndex));
+      const stop = journey.stops[safeIdx];
+      setJourneyStopIdx(safeIdx);
+
+      // Apply the journey's curated layerPreset while ensuring the stop's own layer stays clearly visible
+      const stopStruct = structuresById[stop.structureId];
+      const stopSysId = stopStruct?.systemId || stopStruct?.system;
+      const nextLayers = {
+        ...INITIAL_LAYER_STATE,
+        ...(journey.layerPreset || {}),
+      };
+      if (stopSysId && nextLayers[stopSysId]) {
+        nextLayers[stopSysId] = {
+          visible: true,
+          opacity: Math.max(0.88, nextLayers[stopSysId].opacity || 0.9),
+        };
+      }
+      setLayerState(nextLayers);
+      setActiveLayerPreset(null);
+
+      if (stopStruct) {
+        handleFocusStructure(stopStruct.id, { preserveLayers: true });
+      }
+    },
+    [structuresById, handleFocusStructure]
+  );
+
+  const handleStartJourney = useCallback(
+    (journeyId) => {
+      const journey = GUIDED_3D_JOURNEYS.find((j) => j.id === journeyId);
+      if (!journey) return;
+      if (!preJourneySnapshotRef.current) {
+        preJourneySnapshotRef.current = {
+          layerState: JSON.parse(JSON.stringify(layerState)),
+          activeLayerPreset,
+        };
+      }
+      setQuizState((prev) => (prev.active ? { ...prev, active: false, target: null, feedback: null } : prev));
+      setExploded(false);
+      setIsolatedStructureId(null);
+      setHiddenStructureIds([]);
+      setJourneyPickerOpen(false);
+      setActiveJourneyId(journey.id);
+      setJourneyAutoTour(false);
+      focusJourneyStop(journey, 0);
+    },
+    [layerState, activeLayerPreset, focusJourneyStop]
+  );
+
+  const handleExitJourney = useCallback(() => {
+    setJourneyAutoTour(false);
+    setActiveJourneyId(null);
+    setJourneyStopIdx(0);
+    const snap = preJourneySnapshotRef.current;
+    if (snap) {
+      setLayerState(snap.layerState || INITIAL_LAYER_STATE);
+      setActiveLayerPreset(snap.activeLayerPreset || 'translucent_organs');
+      preJourneySnapshotRef.current = null;
+    }
+  }, []);
+
+  // Auto-Tour 8-second timer for Guided 3D Journeys
+  useEffect(() => {
+    if (!activeJourney || !journeyAutoTour) return undefined;
+    const id = setInterval(() => {
+      setJourneyStopIdx((prevIdx) => {
+        const nextIdx = (prevIdx + 1) % activeJourney.stops.length;
+        focusJourneyStop(activeJourney, nextIdx);
+        return nextIdx;
+      });
+    }, 8000);
+    return () => clearInterval(id);
+  }, [activeJourney, journeyAutoTour, focusJourneyStop]);
 
   // Select Clinical Pathology Overlay (syncs 3D camera, CT slice, layers & pregnancy if IVC compression)
   const handleSelectPathology = useCallback(
@@ -723,6 +1025,22 @@ export default function Anatomy3DAtlasTab({
     },
     [flyCameraTo, cameraPresetsList, gender, onChangeGender, axialLevelsList, structuresById]
   );
+
+  // Respond cleanly when jumping in from Pathology tab with initialPathologyId
+  useEffect(() => {
+    if (initialPathologyId && initialPathologyId !== 'normal') {
+      setLocalClinicalLens(true);
+      onToggleClinicalLens?.(true);
+      handleSelectPathology(initialPathologyId);
+    }
+  }, [initialPathologyId, handleSelectPathology, onToggleClinicalLens]);
+
+  // Respond cleanly when jumping in from 2D Anatomy Lab with initialStructureId
+  useEffect(() => {
+    if (initialStructureId && structuresById[initialStructureId]) {
+      handleFocusStructure(initialStructureId);
+    }
+  }, [initialStructureId, structuresById, handleFocusStructure]);
 
   // Layer toggle & opacity handlers
   const handleToggleSystem = useCallback((sysId) => {
@@ -908,21 +1226,15 @@ export default function Anatomy3DAtlasTab({
     }).filter((item) => Boolean(item.structureId));
   }, [structuresById, structuresList]);
 
-  // Selected structure encyclopedia fields (supports BOTH Base-40 & Extended-72 canonical schemas!)
+  // Selected structure pure textbook summary (via getImmediateArticleSummary + fixed deepAnatomy/anatomyDeep fallbacks)
   const genderNoteText = resolveGenderNote(selectedStructure, gender);
-  const simpleSummaryText =
-    selectedStructure?.simpleSummary ||
-    selectedStructure?.summarySimple ||
-    selectedStructure?.simpleText ||
-    selectedStructure?.summary ||
-    '';
-  const deepScienceText = [
-    selectedStructure?.deepAnatomy || selectedStructure?.anatomyDeep,
-    selectedStructure?.physiology || selectedStructure?.physiologyDeep,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-  const formulaText = selectedStructure?.formulaOrMetric || selectedStructure?.formula || '';
+  const resolvedSummary = useMemo(
+    () => resolvePureStructureSummary(selectedStructure, activeReadingDepth),
+    [selectedStructure, activeReadingDepth]
+  );
+  const simpleSummaryText = resolvedSummary.summary;
+  const deepScienceText = resolvedSummary.deepText;
+  const formulaText = resolvedSummary.formula;
   const traumaText =
     selectedStructure?.traumaRelevance ||
     selectedStructure?.mearRelevance ||
@@ -940,13 +1252,13 @@ export default function Anatomy3DAtlasTab({
   return (
     <div className="atlas3d-layout">
       {/* ====================================================================
-          RIGHT COLUMN (RTL 1st): STUDIO CONTROLS, DISSECTION, CLIPPING, PATHOLOGY, CUTAWAYS & 112-STRUCTURE EXPLORER
+          RIGHT COLUMN (RTL 1st): PURE 3D ATLAS CONTROLS, GUIDED JOURNEYS, DISSECTION, CLIPPING, CUTAWAYS & 112-STRUCTURE EXPLORER
           ==================================================================== */}
       <aside className="panel atlas3d-controls-col">
         <div className="panel-header">
           <div className="panel-title">
             <Layers size={16} className="text-sky" />
-            <span>סטודיו אנטומיה 3D קליני</span>
+            <span>אטלס אנטומיה 3D מלא</span>
           </div>
           <span
             style={{
@@ -964,7 +1276,7 @@ export default function Anatomy3DAtlasTab({
         </div>
 
         <div className="atlas3d-controls-scroll" style={{ padding: '10px 11px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {/* 1. GENDER TOGGLE + PREGNANCY >20W TOGGLE */}
+          {/* 1. GENDER TOGGLE + PREGNANCY >20W ANATOMICAL MODE */}
           <div className="atlas3d-card" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(148, 163, 184, 0.16)', borderRadius: 10, padding: '9px 10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 7 }}>
               <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -1010,14 +1322,16 @@ export default function Anatomy3DAtlasTab({
                     cursor: 'pointer',
                   }}
                 >
-                  <span>🤰 היריון מתקדם (&gt;20 שבועות) — הדגמת לחץ IVC</span>
+                  <span>🤰 אנטומיית היריון מתקדם (&gt;20 שבועות)</span>
                   <span style={{ fontSize: '0.67rem', padding: '1px 6px', borderRadius: 99, background: effectivePregnant ? '#ec4899' : 'rgba(15,23,42,0.7)', color: '#fff' }}>
                     {effectivePregnant ? 'פעיל' : 'כבוי'}
                   </span>
                 </button>
                 {effectivePregnant && (
                   <div style={{ marginTop: 5, fontSize: '0.69rem', color: '#fbcfe8', background: 'rgba(131, 24, 67, 0.28)', borderRadius: 7, padding: '5px 8px', lineHeight: 1.4 }}>
-                    הרחם ההריוני מועך אחורה את הווריד הנבוב התחתון (IVC)! חובה להטות 15°–30° שמאלה או לבצע הסטת רחם ידנית שמאלה (LUD).
+                    {activeShowClinicalLens
+                      ? 'הרחם ההריוני מועך אחורה את הווריד הנבוב התחתון (IVC)! יש להטות 15°–30° שמאלה או לבצע הסטת רחם ידנית שמאלה (LUD).'
+                      : 'בהיריון מתקדם הרחם המוגדל עולה אל חלל הבטן, מרים את הסרעפת ויוצר לחץ אנטומי על הווריד הנבוב התחתון (Aortocaval Compression) בשכיבה על הגב.'}
                   </div>
                 )}
               </div>
@@ -1039,6 +1353,71 @@ export default function Anatomy3DAtlasTab({
                   <li key={idx}>{pt}</li>
                 ))}
               </ul>
+            </div>
+          </div>
+
+          {/* 1B. GUIDED 3D ANATOMY & PHYSIOLOGY JOURNEYS (4 JOURNEYS, 31 STOPS) */}
+          <div className="atlas3d-card" style={{ background: 'linear-gradient(135deg, rgba(14, 116, 144, 0.24), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(56, 189, 248, 0.36)', borderRadius: 10, padding: '9px 10px' }}>
+            <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#7dd3fc', marginBottom: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Compass size={14} /> מסעות מודרכים ב-3D (31 תחנות)
+              </span>
+              {activeJourney && (
+                <button
+                  type="button"
+                  onClick={handleExitJourney}
+                  style={{
+                    fontSize: '0.65rem',
+                    fontWeight: 700,
+                    padding: '1px 7px',
+                    borderRadius: 99,
+                    border: '1px solid rgba(248, 113, 113, 0.5)',
+                    background: 'rgba(127, 29, 29, 0.35)',
+                    color: '#fecaca',
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  צא ממסע
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {GUIDED_3D_JOURNEYS.map((j) => {
+                const isRunning = activeJourneyId === j.id;
+                return (
+                  <button
+                    key={j.id}
+                    type="button"
+                    onClick={() => (isRunning ? handleExitJourney() : handleStartJourney(j.id))}
+                    style={{
+                      width: '100%',
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      border: isRunning ? `1.5px solid ${j.color}` : '1px solid rgba(148, 163, 184, 0.2)',
+                      background: isRunning ? `${j.color}28` : 'rgba(15, 23, 42, 0.72)',
+                      color: '#f1f5f9',
+                      textAlign: 'right',
+                      fontFamily: 'inherit',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 7,
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span style={{ fontSize: '0.95rem' }}>{j.icon}</span>
+                      <span style={{ fontSize: '0.71rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {j.titleHe}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: '0.64rem', color: isRunning ? '#fef08a' : '#94a3b8', flexShrink: 0, fontWeight: 700 }}>
+                      {isRunning ? `תחנה ${journeyStopIdx + 1}/${j.stops.length}` : `${j.stops.length} תחנות`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1413,91 +1792,93 @@ export default function Anatomy3DAtlasTab({
             </div>
           </div>
 
-          {/* 6. PATHOLOGY OVERLAY SELECTOR (8 CLINICAL OVERLAYS) */}
-          <div className="atlas3d-card" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(239, 68, 68, 0.24)', borderRadius: 10, padding: '9px 10px' }}>
-            <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#fca5a5', marginBottom: 7, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <ShieldAlert size={13} /> שכבות פתולוגיה וטראומה ב-3D + CT
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {PATHOLOGY_OVERLAYS.map((p) => {
-                const active = pathologyId === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handleSelectPathology(p.id)}
-                    style={{
-                      padding: '4px 8px',
-                      borderRadius: 99,
-                      border: active ? `1px solid ${p.color}` : '1px solid rgba(148, 163, 184, 0.22)',
-                      background: active ? `${p.color}30` : 'rgba(22, 34, 58, 0.78)',
-                      color: active ? '#f8fafc' : '#cbd5e1',
-                      fontSize: '0.68rem',
-                      fontWeight: active ? 800 : 600,
-                      fontFamily: 'inherit',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {p.shortHe}
-                  </button>
-                );
-              })}
-            </div>
-
-            {pathologyId !== 'normal' && activePathology && (
-              <div
-                style={{
-                  marginTop: 8,
-                  padding: '8px 9px',
-                  borderRadius: 8,
-                  background: 'rgba(127, 29, 29, 0.22)',
-                  border: `1px solid ${activePathology.color}66`,
-                  fontSize: '0.7rem',
-                  color: '#fee2e2',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
-                <div style={{ fontWeight: 800, color: '#fca5a5' }}>{activePathology.nameHe}</div>
-                <div style={{ lineHeight: 1.4 }}>{activePathology.summaryHe}</div>
-                {Array.isArray(activePathology.signsHe) && (
-                  <ul style={{ margin: '2px 0', paddingRight: 15, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                    {activePathology.signsHe.map((s, idx) => (
-                      <li key={idx}>{s}</li>
-                    ))}
-                  </ul>
-                )}
-                <div style={{ background: 'rgba(15, 23, 42, 0.65)', padding: '5px 7px', borderRadius: 6, color: '#fde68a', fontWeight: 700 }}>
-                  🚑 מע&quot;ר: {activePathology.firstAidHe}
-                </div>
-                {(activePathology.relatedCaseId || activePathology.relatedEmergencyId) && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      activePathology.relatedCaseId
-                        ? onJumpToCase?.(activePathology.relatedCaseId)
-                        : onJumpToEmergency?.(activePathology.relatedEmergencyId)
-                    }
-                    style={{
-                      marginTop: 2,
-                      padding: '5px 8px',
-                      borderRadius: 7,
-                      border: '1px solid #f87171',
-                      background: 'rgba(239, 68, 68, 0.25)',
-                      color: '#fff',
-                      fontSize: '0.7rem',
-                      fontWeight: 800,
-                      fontFamily: 'inherit',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    תרגל תרחיש קליני זה ←
-                  </button>
-                )}
+          {/* 6. PATHOLOGY OVERLAY SELECTOR (STRICTLY OPT-IN UNDER CLINICAL LENS!) */}
+          {activeShowClinicalLens && (
+            <div className="atlas3d-card" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(239, 68, 68, 0.24)', borderRadius: 10, padding: '9px 10px' }}>
+              <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#fca5a5', marginBottom: 7, display: 'flex', alignItems: 'center', gap: 5 }}>
+                <ShieldAlert size={13} /> שכבות פתולוגיה וטראומה ב-3D + CT
               </div>
-            )}
-          </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {PATHOLOGY_OVERLAYS.map((p) => {
+                  const active = effectivePathologyId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleSelectPathology(p.id)}
+                      style={{
+                        padding: '4px 8px',
+                        borderRadius: 99,
+                        border: active ? `1px solid ${p.color}` : '1px solid rgba(148, 163, 184, 0.22)',
+                        background: active ? `${p.color}30` : 'rgba(22, 34, 58, 0.78)',
+                        color: active ? '#f8fafc' : '#cbd5e1',
+                        fontSize: '0.68rem',
+                        fontWeight: active ? 800 : 600,
+                        fontFamily: 'inherit',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {p.shortHe}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {effectivePathologyId !== 'normal' && activePathology && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '8px 9px',
+                    borderRadius: 8,
+                    background: 'rgba(127, 29, 29, 0.22)',
+                    border: `1px solid ${activePathology.color}66`,
+                    fontSize: '0.7rem',
+                    color: '#fee2e2',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ fontWeight: 800, color: '#fca5a5' }}>{activePathology.nameHe}</div>
+                  <div style={{ lineHeight: 1.4 }}>{activePathology.summaryHe}</div>
+                  {Array.isArray(activePathology.signsHe) && (
+                    <ul style={{ margin: '2px 0', paddingRight: 15, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      {activePathology.signsHe.map((s, idx) => (
+                        <li key={idx}>{s}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <div style={{ background: 'rgba(15, 23, 42, 0.65)', padding: '5px 7px', borderRadius: 6, color: '#fde68a', fontWeight: 700 }}>
+                    🚑 דגש קליני: {activePathology.firstAidHe}
+                  </div>
+                  {(activePathology.relatedCaseId || activePathology.relatedEmergencyId) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        activePathology.relatedCaseId
+                          ? onJumpToCase?.(activePathology.relatedCaseId)
+                          : onJumpToEmergency?.(activePathology.relatedEmergencyId)
+                      }
+                      style={{
+                        marginTop: 2,
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        border: '1px solid #f87171',
+                        background: 'rgba(239, 68, 68, 0.25)',
+                        color: '#fff',
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        fontFamily: 'inherit',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      תרגל תרחיש קליני זה ←
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 7. MICRO-ANATOMY ANIMATED CUTAWAY LAUNCHER */}
           <div className="atlas3d-card" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(56, 189, 248, 0.24)', borderRadius: 10, padding: '9px 10px' }}>
@@ -1587,30 +1968,59 @@ export default function Anatomy3DAtlasTab({
             </div>
           </div>
 
-          {/* 9. LIVE 3D PHYSIOLOGY CONTROLS (FIXED HR 45..180 & RR 8..44 BOUNDS) */}
+          {/* 9. 3D PHYSIOLOGY ANIMATION CONTROLS (PURE RESTING HUMAN PHYSIOLOGY BY DEFAULT; LIVE SIMULATOR SYNC STRICTLY OPT-IN!) */}
           <div className="atlas3d-card" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(148, 163, 184, 0.16)', borderRadius: 10, padding: '9px 10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
               <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <HeartPulse size={13} style={{ color: '#f87171' }} /> פיזיולוגיה חיה ב-3D
+                <HeartPulse size={13} style={{ color: '#f87171' }} /> פיזיולוגיה תקינה ב-3D
               </span>
-              <button
-                type="button"
-                className={`mini-chip ${syncWithLivePatient ? 'active' : ''}`}
-                onClick={() => setSyncWithLivePatient((v) => !v)}
-                style={{
-                  fontSize: '0.67rem',
-                  fontWeight: 700,
-                  padding: '3px 7px',
-                  gap: 4,
-                  background: syncWithLivePatient ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.16)',
-                  borderColor: syncWithLivePatient ? '#10b981' : '#f59e0b',
-                  color: syncWithLivePatient ? '#a7f3d0' : '#fde68a',
-                }}
-              >
-                <Link2 size={11} />
-                <span>{syncWithLivePatient ? 'סנכרון לפצוע החי' : 'שליטה ידנית'}</span>
-              </button>
+              {activeShowClinicalLens ? (
+                <button
+                  type="button"
+                  className={`mini-chip ${syncWithLivePatient ? 'active' : ''}`}
+                  onClick={() => setSyncWithLivePatient((v) => !v)}
+                  style={{
+                    fontSize: '0.67rem',
+                    fontWeight: 700,
+                    padding: '3px 7px',
+                    gap: 4,
+                    background: syncWithLivePatient ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.16)',
+                    borderColor: syncWithLivePatient ? '#10b981' : '#f59e0b',
+                    color: syncWithLivePatient ? '#a7f3d0' : '#fde68a',
+                  }}
+                >
+                  <Link2 size={11} />
+                  <span>{syncWithLivePatient ? 'מסונכרן לסימולטור' : 'סנכרן לסימולטור'}</span>
+                </button>
+              ) : (
+                <span style={{ fontSize: '0.65rem', color: '#86efac', fontWeight: 700 }}>
+                  מנוחה / מאמץ
+                </span>
+              )}
             </div>
+
+            {!isLiveSyncEnabled && (
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
+                {PURE_ACTIVITY_PRESETS.map((pr) => {
+                  const isMatch = manualHr === pr.hr && manualRr === pr.rr;
+                  return (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      className={`mini-chip ${isMatch ? 'on' : ''}`}
+                      onClick={() => {
+                        setSyncWithLivePatient(false);
+                        setManualHr(pr.hr);
+                        setManualRr(pr.rr);
+                      }}
+                      style={{ fontSize: '0.64rem', padding: '2px 7px' }}
+                    >
+                      {pr.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.71rem', marginBottom: 3 }}>
@@ -1651,7 +2061,7 @@ export default function Anatomy3DAtlasTab({
 
           {/* 10. 12 BIOLOGICAL ORGAN SYSTEMS FILTER + LIVE SEARCH ACROSS ALL 112 STRUCTURES */}
           <div className="atlas3d-card atlas3d-search-box" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(148, 163, 184, 0.16)', borderRadius: 10, padding: '9px 10px' }}>
-            <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#e2e8f0', marginBottom: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#e2e8f0', marginBottom: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Search size={13} className="text-sky" />
                 <span>חיפוש וסינון לפי 12 מערכות</span>
@@ -1660,6 +2070,33 @@ export default function Anatomy3DAtlasTab({
                 {filteredStructures.length}/{structuresList.length}
               </span>
             </div>
+
+            {activeOrganSystemId !== 'all' && ORGAN_SYSTEMS_MAP?.[activeOrganSystemId] && (
+              <button
+                type="button"
+                onClick={() => openArticleDrawer('system', activeOrganSystemId)}
+                style={{
+                  width: '100%',
+                  marginBottom: 7,
+                  padding: '6px 9px',
+                  borderRadius: 8,
+                  border: `1px solid ${ORGAN_SYSTEMS_MAP[activeOrganSystemId].color || '#38bdf8'}66`,
+                  background: `${ORGAN_SYSTEMS_MAP[activeOrganSystemId].color || '#38bdf8'}20`,
+                  color: '#f8fafc',
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
+                <BookMarked size={13} />
+                <span>📚 פרק מערכת מלא: {ORGAN_SYSTEMS_MAP[activeOrganSystemId].nameHe}</span>
+              </button>
+            )}
 
             {/* 12 Biological Organ System Filter Chips */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 7 }}>
@@ -1836,10 +2273,10 @@ export default function Anatomy3DAtlasTab({
       </aside>
 
       {/* ====================================================================
-          CENTER COLUMN: IMMERSIVE 3D VIEWPORT + QUIZ BANNER + TOP HUD + KEY ORGANS BAR
+          CENTER COLUMN: IMMERSIVE 3D VIEWPORT + TOP HUD + GUIDED 3D JOURNEYS + QUIZ BANNER + KEY ORGANS BAR
           ==================================================================== */}
       <section className="panel atlas3d-viewport-col" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        {/* TOP HUD BADGE BAR */}
+        {/* TOP HUD BADGE & ACTION BAR */}
         <div
           className="atlas3d-hud-top"
           style={{
@@ -1902,7 +2339,7 @@ export default function Anatomy3DAtlasTab({
               <Wind size={12} /> {effectiveRr}/דק׳
             </span>
 
-            {pathologyId !== 'normal' && activePathology && (
+            {activeShowClinicalLens && effectivePathologyId !== 'normal' && activePathology && (
               <span
                 style={{
                   fontSize: '0.71rem',
@@ -1968,10 +2405,130 @@ export default function Anatomy3DAtlasTab({
             )}
           </div>
 
-          <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-            🖱️ גרור לסיבוב 360° • גלגלת לזום • Shift+גרירה להזזה • לחץ על כל איבר/עצם/עורק
+          {/* v4.0 Pure Anatomy Toolbar: Guided 3D Journeys + Compare Studio + Opt-In Clinical Lens */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`mini-chip ${activeJourney || journeyPickerOpen ? 'on' : ''}`}
+              onClick={() => setJourneyPickerOpen((v) => !v)}
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: 800,
+                padding: '4px 9px',
+                gap: 5,
+                borderColor: activeJourney || journeyPickerOpen ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)',
+                background: activeJourney || journeyPickerOpen ? 'rgba(14, 165, 233, 0.28)' : 'rgba(14, 165, 233, 0.14)',
+                color: '#e0f2fe',
+              }}
+            >
+              <Compass size={13} />
+              <span>🗺️ מסעות מודרכים ({GUIDED_3D_JOURNEYS.length})</span>
+            </button>
+
+            <button
+              type="button"
+              className="mini-chip"
+              onClick={handleOpenCompare}
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: 800,
+                padding: '4px 9px',
+                gap: 5,
+                borderColor: 'rgba(129, 140, 248, 0.5)',
+                background: 'rgba(99, 102, 241, 0.18)',
+                color: '#e0e7ff',
+              }}
+            >
+              <Scale size={13} />
+              <span>⚖️ השוואה צד-לצד (10)</span>
+            </button>
+
+            <button
+              type="button"
+              className={`mini-chip ${activeShowClinicalLens ? 'on' : ''}`}
+              aria-pressed={activeShowClinicalLens}
+              onClick={() => handleToggleClinicalLens()}
+              title="עדשה קלינית אופציונלית (כבויה כברירת מחדל) — מוסיפה שכבות פתולוגיה והקשר חירום רק בהפעלה יזומה"
+              style={{
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                padding: '4px 9px',
+                gap: 4,
+                borderColor: activeShowClinicalLens ? '#f59e0b' : 'rgba(148, 163, 184, 0.28)',
+                background: activeShowClinicalLens ? 'rgba(245, 158, 11, 0.22)' : 'rgba(15, 23, 42, 0.65)',
+                color: activeShowClinicalLens ? '#fde68a' : '#94a3b8',
+              }}
+            >
+              <Link2 size={12} />
+              <span>🔗 עדשה קלינית {activeShowClinicalLens ? 'פעילה' : 'כבויה'}</span>
+            </button>
           </div>
         </div>
+
+        {/* GUIDED 3D JOURNEYS PICKER DRAWER */}
+        {journeyPickerOpen && (
+          <div
+            style={{
+              padding: '10px 12px',
+              background: 'linear-gradient(135deg, rgba(12, 25, 48, 0.96), rgba(15, 23, 42, 0.96))',
+              borderBottom: '1px solid rgba(56, 189, 248, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <strong style={{ fontSize: '0.8rem', color: '#7dd3fc' }}>
+                🗺️ בחר מסע אנטומי-פיזיולוגי מודרך ב-3D (הטסת מצלמה אוטומטית בכל תחנה):
+              </strong>
+              <button
+                type="button"
+                className="mini-chip"
+                onClick={() => setJourneyPickerOpen(false)}
+                style={{ fontSize: '0.68rem' }}
+              >
+                <X size={12} /> סגור
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 7 }}>
+              {GUIDED_3D_JOURNEYS.map((j) => {
+                const isRunning = activeJourneyId === j.id;
+                return (
+                  <button
+                    key={j.id}
+                    type="button"
+                    onClick={() => handleStartJourney(j.id)}
+                    style={{
+                      textAlign: 'right',
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      border: isRunning ? `1.5px solid ${j.color}` : '1px solid rgba(148, 163, 184, 0.22)',
+                      background: isRunning ? `${j.color}26` : 'rgba(15, 23, 42, 0.85)',
+                      color: '#f1f5f9',
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <strong style={{ fontSize: '0.76rem', color: '#f8fafc' }}>
+                        {j.icon} {j.titleHe}
+                      </strong>
+                    </div>
+                    <div style={{ fontSize: '0.68rem', color: '#cbd5e1', lineHeight: 1.38 }}>
+                      {j.subtitleHe}
+                    </div>
+                    <div style={{ fontSize: '0.65rem', color: j.color, fontWeight: 800, marginTop: 2 }}>
+                      {j.stops.length} תחנות • ~{j.estimatedMin} דק׳
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* BUILT-IN PIN & IDENTIFY QUIZ / RAPID 3-ROUND DRILL BANNER */}
         {quizState.active && (
@@ -1996,7 +2553,7 @@ export default function Anatomy3DAtlasTab({
                       סיימת את אתגר השליפה המהיר! ציון: {quizState.completedSummary.score}/{quizState.completedSummary.maxRounds} ({quizState.completedSummary.pct}%)
                     </div>
                     <div style={{ fontSize: '0.72rem', color: '#a7f3d0' }}>
-                      זמן: {quizState.completedSummary.durationSec} שניות • הנתונים נשמרו במפת השליטה שלך (LearningStore)!
+                      זמן: {quizState.completedSummary.durationSec} שניות • הנתונים נשמרו במפת השליטה שלך!
                     </div>
                   </div>
                 </div>
@@ -2156,7 +2713,7 @@ export default function Anatomy3DAtlasTab({
         )}
 
         {/* MAIN 3D VIEWPORT */}
-        <div style={{ flex: 1, minHeight: 590, position: 'relative' }}>
+        <div style={{ flex: 1, minHeight: activeJourney ? 430 : 590, position: 'relative' }}>
           <Atlas3DViewport
             gender={gender}
             pregnant={effectivePregnant}
@@ -2165,7 +2722,7 @@ export default function Anatomy3DAtlasTab({
             sliceHeightPct={sliceHeightPct}
             showSlicePlane={showSlicePlane}
             clippingPlanes={clippingPlanes}
-            pathologyId={pathologyId}
+            pathologyId={effectivePathologyId}
             isolatedStructureId={isolatedStructureId}
             ghostMode={ghostMode}
             hiddenStructureIds={hiddenStructureIds}
@@ -2180,6 +2737,177 @@ export default function Anatomy3DAtlasTab({
             onHoverStructure={setHoveredStructureId}
           />
         </div>
+
+        {/* DOCKED GUIDED 3D JOURNEY PLAYER CARD */}
+        {activeJourney && currentJourneyStop && (
+          <div
+            style={{
+              padding: '11px 13px',
+              background: 'linear-gradient(135deg, rgba(12, 24, 48, 0.98), rgba(15, 23, 42, 0.98))',
+              borderTop: `2px solid ${activeJourney.color || '#38bdf8'}`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 800,
+                    padding: '2px 9px',
+                    borderRadius: 99,
+                    background: `${activeJourney.color}28`,
+                    border: `1px solid ${activeJourney.color}`,
+                    color: '#f8fafc',
+                  }}
+                >
+                  {activeJourney.icon} תחנה {journeyStopIdx + 1} מתוך {activeJourney.stops.length}
+                </span>
+                <strong style={{ fontSize: '0.84rem', color: '#f8fafc' }}>
+                  {currentJourneyStop.titleHe}
+                </strong>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="mini-chip"
+                  disabled={journeyStopIdx <= 0}
+                  onClick={() => {
+                    setJourneyAutoTour(false);
+                    focusJourneyStop(activeJourney, journeyStopIdx - 1);
+                  }}
+                  style={{ opacity: journeyStopIdx <= 0 ? 0.45 : 1 }}
+                >
+                  <ChevronRight size={13} /> הקודם
+                </button>
+                <button
+                  type="button"
+                  className="mini-chip"
+                  disabled={journeyStopIdx >= activeJourney.stops.length - 1}
+                  onClick={() => {
+                    setJourneyAutoTour(false);
+                    focusJourneyStop(activeJourney, journeyStopIdx + 1);
+                  }}
+                  style={{ opacity: journeyStopIdx >= activeJourney.stops.length - 1 ? 0.45 : 1 }}
+                >
+                  הבא <ChevronLeft size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`mini-chip ${journeyAutoTour ? 'on' : ''}`}
+                  onClick={() => setJourneyAutoTour((v) => !v)}
+                  style={{
+                    borderColor: journeyAutoTour ? '#34d399' : 'rgba(56, 189, 248, 0.45)',
+                    background: journeyAutoTour ? 'rgba(16, 185, 129, 0.25)' : 'rgba(14, 165, 233, 0.16)',
+                    color: journeyAutoTour ? '#a7f3d0' : '#bae6fd',
+                  }}
+                >
+                  {journeyAutoTour ? <Pause size={12} /> : <Play size={12} />}
+                  <span>{journeyAutoTour ? 'השהה סיור' : 'סיור אוטומטי (8 שנ׳)'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="mini-chip"
+                  onClick={handleExitJourney}
+                  style={{
+                    borderColor: 'rgba(248, 113, 113, 0.45)',
+                    background: 'rgba(127, 29, 29, 0.3)',
+                    color: '#fecaca',
+                  }}
+                >
+                  <X size={12} /> יציאה
+                </button>
+              </div>
+            </div>
+
+            {/* Step Dots Navigation */}
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {activeJourney.stops.map((st, idx) => (
+                <button
+                  key={st.step}
+                  type="button"
+                  onClick={() => {
+                    setJourneyAutoTour(false);
+                    focusJourneyStop(activeJourney, idx);
+                  }}
+                  title={st.titleHe}
+                  style={{
+                    minWidth: 24,
+                    height: 20,
+                    padding: '0 6px',
+                    borderRadius: 99,
+                    border: idx === journeyStopIdx ? `1px solid ${activeJourney.color}` : '1px solid rgba(148, 163, 184, 0.22)',
+                    background: idx === journeyStopIdx ? activeJourney.color : idx < journeyStopIdx ? `${activeJourney.color}33` : 'rgba(30, 41, 59, 0.7)',
+                    color: idx === journeyStopIdx ? '#0f172a' : '#cbd5e1',
+                    fontSize: '0.67rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  {idx + 1}
+                </button>
+              ))}
+            </div>
+
+            {currentJourneyStop.metrics && (
+              <div
+                style={{
+                  fontSize: '0.71rem',
+                  fontWeight: 700,
+                  color: '#67e8f9',
+                  background: 'rgba(6, 182, 212, 0.14)',
+                  border: '1px solid rgba(34, 211, 238, 0.35)',
+                  borderRadius: 7,
+                  padding: '4px 9px',
+                }}
+              >
+                📊 {currentJourneyStop.metrics}
+              </div>
+            )}
+
+            <p style={{ margin: 0, fontSize: '0.78rem', color: '#e2e8f0', lineHeight: 1.55 }}>
+              {currentJourneyStop.narrative}
+            </p>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 220,
+                  fontSize: '0.73rem',
+                  color: '#fef08a',
+                  background: 'rgba(234, 179, 8, 0.12)',
+                  border: '1px solid rgba(250, 204, 21, 0.35)',
+                  borderRadius: 8,
+                  padding: '6px 9px',
+                  lineHeight: 1.4,
+                }}
+              >
+                <strong>💡 עיקרון מפתח: </strong>
+                {currentJourneyStop.keyConcept}
+              </div>
+
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => openArticleDrawer('structure', currentJourneyStop.structureId)}
+                style={{
+                  padding: '7px 12px',
+                  fontSize: '0.74rem',
+                  background: 'linear-gradient(135deg, #0ea5e9, #2563eb)',
+                  flexShrink: 0,
+                }}
+              >
+                <BookOpen size={13} />
+                <span>📖 מאמר עומק על תחנה זו</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* BOTTOM QUICK-SELECT BAR FOR KEY ORGANS */}
         <div
@@ -2226,7 +2954,7 @@ export default function Anatomy3DAtlasTab({
       </section>
 
       {/* ====================================================================
-          LEFT COLUMN (RTL 3rd): AXIAL CT/MRI SLICE VIEWER + 112-STRUCTURE MEDICAL ENCYCLOPEDIA
+          LEFT COLUMN (RTL 3rd): AXIAL CT/MRI SLICE VIEWER + 112-STRUCTURE PURE TEXTBOOK ENCYCLOPEDIA
           ==================================================================== */}
       <aside className="atlas3d-inspector-col" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {/* TOP PANEL: SYNCHRONIZED BIDIRECTIONAL AXIAL CT/MRI SLICE VIEWER */}
@@ -2240,19 +2968,19 @@ export default function Anatomy3DAtlasTab({
             onHoverStructure={setHoveredStructureId}
             gender={gender}
             pregnant={effectivePregnant}
-            pathologyId={pathologyId}
+            pathologyId={effectivePathologyId}
             quizMode={quizState.active && !quizState.completedSummary}
             hr={effectiveHr}
             rr={effectiveRr}
           />
         </div>
 
-        {/* BOTTOM PANEL: SELECTED 3D STRUCTURE MEDICAL ENCYCLOPEDIA & DEEP DIVE */}
+        {/* BOTTOM PANEL: SELECTED 3D STRUCTURE PURE ANATOMY & PHYSIOLOGY TEXTBOOK INSPECTOR */}
         <div className="panel atlas3d-encyclopedia">
-          <div className="panel-header">
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 6 }}>
             <div className="panel-title">
               <BookOpen size={16} className="text-emerald" />
-              <span>אנציקלופדיה רפואית והעמקה</span>
+              <span>ספר לימוד אנטומי ופיזיולוגי</span>
             </div>
             {selectedStructure && (
               <button
@@ -2268,6 +2996,35 @@ export default function Anatomy3DAtlasTab({
           </div>
 
           <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {/* 3-Level Reading Depth Switcher directly in the Inspector */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                background: 'rgba(15, 23, 42, 0.72)',
+                border: '1px solid rgba(56, 189, 248, 0.22)',
+                borderRadius: 9,
+                padding: '5px 8px',
+              }}
+            >
+              <span style={{ fontSize: '0.71rem', fontWeight: 700, color: '#94a3b8' }}>עומק קריאה:</span>
+              <div className="segmented" role="group" aria-label="בורר עומק קריאה באטלס 3D">
+                {READING_DEPTH_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={activeReadingDepth === opt.id ? 'active' : ''}
+                    onClick={() => handleReadingDepthChange(opt.id)}
+                    style={{ fontSize: '0.7rem', padding: '3px 8px' }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {selectedStructure ? (
               <>
                 {/* Structure Identity Header */}
@@ -2336,6 +3093,50 @@ export default function Anatomy3DAtlasTab({
                   </div>
                 </div>
 
+                {/* PRIMARY DEEP TEXTBOOK CTAs (Full 8-Chapter Organ Article + Full System Chapter) */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => openArticleDrawer('structure', selectedStructure.id)}
+                    style={{
+                      width: '100%',
+                      justifyContent: 'center',
+                      gap: 7,
+                      padding: '9px 12px',
+                      background: 'linear-gradient(135deg, #0ea5e9, #2563eb)',
+                      borderRadius: 9,
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                    }}
+                  >
+                    <BookOpen size={15} />
+                    <span>📖 פתח מאמר עומק מלא (8 פרקים + בוחן)</span>
+                  </button>
+
+                  {selectedOrganSys && (
+                    <button
+                      type="button"
+                      className="mini-chip"
+                      onClick={() => openArticleDrawer('system', selectedOrganSys.id)}
+                      style={{
+                        width: '100%',
+                        justifyContent: 'center',
+                        gap: 6,
+                        padding: '7px 10px',
+                        borderColor: `${selectedOrganSys.color || '#38bdf8'}66`,
+                        background: `${selectedOrganSys.color || '#38bdf8'}1a`,
+                        color: '#f8fafc',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <BookMarked size={14} />
+                      <span>📚 פרק מערכת מלא: {selectedOrganSys.nameHe}</span>
+                    </button>
+                  )}
+                </div>
+
                 {/* Contextual Micro-Anatomy Cutaway CTA when structure has an animated cutaway! */}
                 {selectedStructure.hasCutaway && (
                   <button
@@ -2382,19 +3183,19 @@ export default function Anatomy3DAtlasTab({
                   </div>
                 )}
 
-                {/* Dual-Layer Scientific DeepDiveBox */}
+                {/* Dual-Layer Scientific DeepDiveBox (Zero Clinical/Trauma Bleed when Clinical Lens is OFF!) */}
                 <DeepDiveBox
-                  key={selectedStructure.id}
-                  title="הסבר אנטומי ותפקודי"
+                  key={`${selectedStructure.id}_${activeReadingDepth}`}
+                  title="הסבר אנטומי ופיזיולוגי"
                   simpleText={simpleSummaryText || 'בחר מבנה בגוף ה-3D או בחתך ה-CT לצפייה בהסבר מלא.'}
                   deepText={deepScienceText}
                   formula={formulaText}
-                  clinicalPearl={selectedStructure.clinicalPearl}
+                  clinicalPearl={activeShowClinicalLens ? selectedStructure.clinicalPearl : null}
                   defaultOpen={true}
                 />
 
-                {/* Dedicated Trauma & Me'ar First-Aid Relevance Callout */}
-                {traumaText && (
+                {/* STRICTLY OPT-IN CLINICAL / TRAUMA SECTION (HIDDEN BY DEFAULT!) */}
+                {activeShowClinicalLens && traumaText && (
                   <div
                     style={{
                       background: 'rgba(239, 68, 68, 0.09)',
@@ -2415,7 +3216,7 @@ export default function Anatomy3DAtlasTab({
                       }}
                     >
                       <AlertTriangle size={14} />
-                      <span>רלוונטיות לטראומה ועזרה ראשונה (מע&quot;ר)</span>
+                      <span>🔗 עדשה קלינית — רלוונטיות לטראומה ועזרה ראשונה</span>
                     </div>
                     <p style={{ fontSize: '0.76rem', color: '#fee2e2', lineHeight: 1.48, margin: 0 }}>
                       {traumaText}
@@ -2423,12 +3224,11 @@ export default function Anatomy3DAtlasTab({
                   </div>
                 )}
 
-                {/* Direct CTAs to Practice Related Trauma Case and/or Emergency Protocol */}
-                {relatedCaseId && (
+                {activeShowClinicalLens && relatedCaseId && onJumpToCase && (
                   <button
                     type="button"
                     className="finish-btn"
-                    onClick={() => onJumpToCase?.(relatedCaseId)}
+                    onClick={() => onJumpToCase(relatedCaseId)}
                     style={{ width: '100%', justifyContent: 'center', gap: 8 }}
                   >
                     <Stethoscope size={16} />
@@ -2436,7 +3236,7 @@ export default function Anatomy3DAtlasTab({
                   </button>
                 )}
 
-                {relatedEmergencyId && onJumpToEmergency && (
+                {activeShowClinicalLens && relatedEmergencyId && onJumpToEmergency && (
                   <button
                     type="button"
                     onClick={() => onJumpToEmergency(relatedEmergencyId)}
@@ -2464,7 +3264,7 @@ export default function Anatomy3DAtlasTab({
               </>
             ) : (
               <div style={{ textAlign: 'center', padding: '26px 12px', color: '#94a3b8', fontSize: '0.82rem' }}>
-                לחץ על כל איבר, עצם, שריר, עורק או עצב במודל ה-3D או בחתך ה-CT לצפייה במידע רפואי מלא.
+                לחץ על כל איבר, עצם, שריר, עורק או עצב במודל ה-3D או בחתך ה-CT לצפייה במידע אנטומי מלא.
               </div>
             )}
           </div>
@@ -2481,6 +3281,29 @@ export default function Anatomy3DAtlasTab({
           onClose={() => setCutawayModalTab(null)}
         />
       )}
+
+      {/* DEEP TEXTBOOK ARTICLE DRAWER (8 CHAPTERS + SELF-TEST QUIZ) */}
+      <DeepArticleDrawer
+        isOpen={articleDrawer.isOpen}
+        mode={articleDrawer.mode}
+        targetId={articleDrawer.targetId}
+        readingDepth={activeReadingDepth}
+        onChangeReadingDepth={handleReadingDepthChange}
+        showClinicalLens={activeShowClinicalLens}
+        onToggleClinicalLens={handleToggleClinicalLens}
+        onSelectStructure={(structId) => {
+          handleFocusStructure(structId);
+          setArticleDrawer({ isOpen: true, mode: 'structure', targetId: structId });
+        }}
+        onClose={() => setArticleDrawer((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      {/* SIDE-BY-SIDE ANATOMY COMPARE STUDIO MODAL (10 STUDIES) */}
+      <AnatomyCompareModal
+        isOpen={compareModalOpen}
+        initialStudyId={null}
+        onClose={() => setCompareModalOpen(false)}
+      />
     </div>
   );
 }
