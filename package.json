@@ -1,11 +1,13 @@
 {
   "name": "first-aid-anatomy-simulator",
   "private": true,
-  "version": "3.0.0",
+  "version": "4.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "vite build",
+    "build:offline": "node scripts/build-offline.mjs",
+    "build:all": "vite build && node scripts/build-offline.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test": "vitest run",
     "test:watch": "vitest"

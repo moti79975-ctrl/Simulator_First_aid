@@ -23,6 +23,9 @@ import {
   FlaskConical,
   Scale,
   Link2,
+  Download,
+  WifiOff,
+  CheckCircle2,
 } from 'lucide-react';
 import { SCENARIOS, BODY_REGIONS, BYSTANDERS_DATA } from './data/anatomyDatabase';
 import { SAMPLE_QUESTIONS, TRAUMA_SAMPLE_ANSWERS } from './data/emergencyMedicalDatabase';
@@ -386,18 +389,85 @@ export default function App() {
     };
   }, []);
 
-  // Global Escape-to-close for App-owned modals (SAMPLE & Physical Exam)
+  // Offline Standalone & PWA Install/Precache Support
+  const isOfflineStandalone =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'file:' || Boolean(window.__HUMAN_BODY_ATLAS_OFFLINE_FILE__));
+  const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [pwaInstallPrompt, setPwaInstallPrompt] = useState(null);
+  const [swCacheState, setSwCacheState] = useState({ status: 'idle', cached: 0, total: 0 });
+
   useEffect(() => {
-    if (!sampleModalOpen && !physicalExamOpen) return undefined;
+    if (typeof window === 'undefined' || isOfflineStandalone) return undefined;
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setPwaInstallPrompt(e);
+    };
+    const onSwMessage = (event) => {
+      if (event.data && event.data.type === 'PRECACHE_DONE') {
+        setSwCacheState({
+          status: 'ready',
+          cached: event.data.cached || 0,
+          total: event.data.total || 0,
+        });
+      }
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    // Check if Service Worker already cached assets
+    if ('caches' in window) {
+      window.caches.keys().then((keys) => {
+        if (keys.some((k) => k.startsWith('human-body-atlas-v'))) {
+          setSwCacheState((prev) => (prev.status === 'idle' ? { ...prev, status: 'cached' } : prev));
+        }
+      }).catch(() => {});
+    }
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
+  }, [isOfflineStandalone]);
+
+  const handlePrecacheOffline = useCallback(async () => {
+    if (isOfflineStandalone || !('serviceWorker' in navigator)) return;
+    setSwCacheState((prev) => ({ ...prev, status: 'caching' }));
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const target = reg.active || navigator.serviceWorker.controller;
+      if (target) {
+        target.postMessage({ type: 'PRECACHE_ALL' });
+      } else {
+        setSwCacheState({ status: 'cached', cached: 0, total: 0 });
+      }
+    } catch {
+      setSwCacheState({ status: 'error', cached: 0, total: 0 });
+    }
+  }, [isOfflineStandalone]);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!pwaInstallPrompt) return;
+    pwaInstallPrompt.prompt();
+    try {
+      await pwaInstallPrompt.userChoice;
+    } catch {
+      // Ignore user dismissal
+    }
+    setPwaInstallPrompt(null);
+  }, [pwaInstallPrompt]);
+
+  // Global Escape-to-close for App-owned modals (SAMPLE, Physical Exam & Offline Modal)
+  useEffect(() => {
+    if (!sampleModalOpen && !physicalExamOpen && !offlineModalOpen) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (sampleModalOpen) setSampleModalOpen(false);
         if (physicalExamOpen) setPhysicalExamOpen(false);
+        if (offlineModalOpen) setOfflineModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sampleModalOpen, physicalExamOpen]);
+  }, [sampleModalOpen, physicalExamOpen, offlineModalOpen]);
 
   const navigateTab = useCallback((nextTab) => {
     setActiveTab(nextTab);
@@ -1354,6 +1424,35 @@ export default function App() {
         </nav>
 
         <div className="topbar-controls">
+          {isOfflineStandalone ? (
+            <span
+              className="v4-subaction-btn"
+              style={{
+                borderColor: 'rgba(16, 185, 129, 0.55)',
+                background: 'rgba(16, 185, 129, 0.14)',
+                color: '#6ee7b7',
+                cursor: 'default',
+              }}
+              title="פועל מקומית מקובץ אופליין על המחשב — ללא צורך באינטרנט"
+            >
+              <CheckCircle2 size={13} /> אופליין מקומי
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="v4-subaction-btn"
+              onClick={() => setOfflineModalOpen(true)}
+              style={{
+                borderColor: 'rgba(16, 185, 129, 0.5)',
+                background: 'rgba(16, 185, 129, 0.12)',
+                color: '#6ee7b7',
+              }}
+              title="הורד קובץ אופליין למחשב או התקן כאפליקציה לעבודה ללא אינטרנט"
+            >
+              <Download size={13} /> הורד לאופליין
+            </button>
+          )}
+
           {/* Reading Depth Switcher — visible in Anatomy, Physiology & Pathology worlds */}
           {(activeDomain === 'anatomy' || activeDomain === 'physiology' || activeDomain === 'pathology') && (
             <div className="segmented v4-topbar-depth" title="רמת עומק ההסברים והמאמרים">
@@ -2138,6 +2237,136 @@ export default function App() {
             onClose={() => setCompareModalOpen(false)}
           />
         </Suspense>
+      )}
+
+      {/* OFFLINE DOWNLOAD & PWA INSTALL MODAL */}
+      {offlineModalOpen && (
+        <div
+          className="modal-backdrop open"
+          role="dialog"
+          aria-modal="true"
+          aria-label="הורדה למחשב ועבודה 100% אופליין"
+          onClick={() => setOfflineModalOpen(false)}
+        >
+          <div className="modal-box" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <strong style={{ color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <WifiOff size={18} /> הורדה למחשב ועבודה 100% אופליין (ללא אינטרנט)
+              </strong>
+              <button type="button" className="icon-btn" onClick={() => setOfflineModalOpen(false)}>
+                <X size={15} /> סגור
+              </button>
+            </div>
+            <div className="modal-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.6 }}>
+                בחר את הדרך הנוחה לך ללימוד בלילה ללא חיבור אינטרנט — שתי הדרכים שומרות את <strong>כל אטלס ה-3D, כל 113 מאמרי העומק, 6 מעבדות הפיזיולוגיה, הפתולוגיה, האק״ג והסימולטורים</strong> מקומית על המחשב שלך:
+              </p>
+
+              {/* OPTION 1: SINGLE STANDALONE HTML FILE */}
+              <div
+                style={{
+                  padding: 15,
+                  borderRadius: 12,
+                  background: 'linear-gradient(145deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.92))',
+                  border: '1.5px solid rgba(16, 185, 129, 0.55)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '0.94rem', color: '#a7f3d0' }}>
+                    1. הורדת קובץ אחד עצמאי למחשב (מומלץ!)
+                  </strong>
+                  <span style={{ fontSize: '0.72rem', color: '#6ee7b7', fontWeight: 700 }}>
+                    ללא התקנה • עובד בלחיצה כפולה
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#e2e8f0', lineHeight: 1.55 }}>
+                  קובץ <code>Human_Body_Atlas_Offline.html</code> יחיד שמכיל בתוכו את כל המערכת (~2.8 MB). פשוט הורד אותו לשולחן העבודה או לתיקיית ההורדות — ובלילה כשאין אינטרנט לחץ עליו לחיצה כפולה והוא ייפתח מיד בדפדפן ויעבוד ב-100% כולל 3D וכל מאמרי העומק!
+                </p>
+                <a
+                  href="./downloads/Human_Body_Atlas_Offline.html"
+                  download="Human_Body_Atlas_Offline.html"
+                  className="primary-btn"
+                  style={{
+                    textDecoration: 'none',
+                    justifyContent: 'center',
+                    padding: '10px 16px',
+                    fontSize: '0.88rem',
+                    fontWeight: 800,
+                    background: 'linear-gradient(135deg, #10b981, #059669)',
+                  }}
+                >
+                  <Download size={16} /> הורד עכשיו: Human_Body_Atlas_Offline.html
+                </a>
+              </div>
+
+              {/* OPTION 2: BROWSER PWA OFFLINE CACHE & INSTALL */}
+              <div
+                style={{
+                  padding: 15,
+                  borderRadius: 12,
+                  background: 'rgba(15, 23, 42, 0.78)',
+                  border: '1px solid rgba(56, 189, 248, 0.38)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '0.92rem', color: '#7dd3fc' }}>
+                    2. התקנה כאפליקציה בדפדפן (PWA — אופליין אוטומטי)
+                  </strong>
+                  {swCacheState.status === 'ready' ? (
+                    <span style={{ fontSize: '0.72rem', color: '#6ee7b7', fontWeight: 800 }}>
+                      ✓ {swCacheState.cached}/{swCacheState.total} קבצים שמורים אופליין
+                    </span>
+                  ) : swCacheState.status === 'cached' ? (
+                    <span style={{ fontSize: '0.72rem', color: '#6ee7b7', fontWeight: 800 }}>
+                      ✓ מטמון אופליין פעיל
+                    </span>
+                  ) : null}
+                </div>
+                <p style={{ margin: 0, fontSize: '0.79rem', color: '#cbd5e1', lineHeight: 1.55 }}>
+                  האתר שומר את כל קבציו במטמון הדפדפן (Service Worker) כך שגם פתיחה רגילה של האתר או האפליקציה המותקנת תעבוד ללא אינטרנט.
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={handlePrecacheOffline}
+                    disabled={swCacheState.status === 'caching'}
+                    style={{ flex: '1 1 200px', justifyContent: 'center' }}
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>
+                      {swCacheState.status === 'caching'
+                        ? 'שומר את כל הקבצים לאופליין...'
+                        : swCacheState.status === 'ready'
+                          ? '✅ הכל שמור! רענן מטמון אופליין'
+                          : 'שמור את כל המאמרים וה-3D לאופליין'}
+                    </span>
+                  </button>
+                  {pwaInstallPrompt && (
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      onClick={handleInstallPwa}
+                      style={{
+                        flex: '1 1 180px',
+                        justifyContent: 'center',
+                        background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
+                      }}
+                    >
+                      <Download size={15} /> התקן אפליקציה למחשב
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
