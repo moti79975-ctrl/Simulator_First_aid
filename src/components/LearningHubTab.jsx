@@ -36,6 +36,10 @@ import {
   subscribeLearningState,
   resetLearningState,
   setCurriculumTrack,
+  setReadingDepth,
+  setShowClinicalLens,
+  toggleLessonCompleted,
+  markLessonCompleted,
   setOsceExamMode,
   reviewFsrsCard,
   recordSessionAttempt,
@@ -54,9 +58,12 @@ import {
   CANONICAL_STRUCTURES_MAP,
   generateCanonicalFlashcards,
 } from '../data/canonicalAnatomyRegistry';
+import { getSyllabusForTrack } from '../content/courseSyllabi';
 import { computeEcgRhythmSample } from '../engines/PhysiologyEngine';
 import { SCENARIOS, BODY_REGIONS, SABCDE_STEPS } from '../data/anatomyDatabase';
 import ScenarioAuthorModal from './ScenarioAuthorModal';
+import DeepArticleDrawer from './DeepArticleDrawer';
+import AnatomyCompareModal from './AnatomyCompareModal';
 
 // =========================================================================
 // DOMAIN METADATA
@@ -1775,19 +1782,23 @@ const ALL_MICRO_DRILLS = [
 // =========================================================================
 export default function LearningHubTab({
   initialSubTab = 'tracks',
-  initialDomain = 'all',
+  initialDomain = 'anatomy',
   activeDomainFilter = null,
   onLaunchTrauma,
   onLaunchEmergency,
   onLaunchMci,
   onLaunchAtlasQuiz,
+  onOpenAtlas3D,
   onOpenPhysiologyLab,
   onOpenPathology,
   onOpenAnatomyLab,
 }) {
   const [learningState, setLearningState] = useState(() => getLearningState());
-  const [domainFilter, setDomainFilter] = useState(activeDomainFilter || initialDomain || 'all');
+  const [domainFilter, setDomainFilter] = useState(activeDomainFilter || initialDomain || 'anatomy');
   const [subTab, setSubTab] = useState(initialSubTab);
+  const [hubArticleDrawer, setHubArticleDrawer] = useState({ isOpen: false, mode: 'structure', targetId: null });
+  const [hubCompareModal, setHubCompareModal] = useState({ isOpen: false, studyId: null });
+  const syllabusRef = useRef(null);
 
   useEffect(() => {
     return subscribeLearningState((next) => setLearningState({ ...next }));
@@ -2115,7 +2126,117 @@ export default function LearningHubTab({
   const activeTrack =
     ALL_CURRICULUM_TRACKS.find((t) => t.id === learningState.trackId) ||
     visibleTracks[0] ||
-    CURRICULUM_TRACKS[1];
+    ALL_CURRICULUM_TRACKS[0];
+
+  const activeSyllabus = useMemo(
+    () => getSyllabusForTrack(activeTrack.id),
+    [activeTrack.id]
+  );
+
+  const isLessonDone = (lesson) => {
+    if (!lesson) return false;
+    if (learningState.completedLessons?.[lesson.id]) return true;
+    if (lesson.autoCompleteArticleId && learningState.readArticles?.[lesson.autoCompleteArticleId]) {
+      return true;
+    }
+    return false;
+  };
+
+  const syllabusLessons = activeSyllabus?.lessons || [];
+  const completedLessonsCount = syllabusLessons.filter((l) => isLessonDone(l)).length;
+  const syllabusPct = syllabusLessons.length
+    ? Math.round((completedLessonsCount / syllabusLessons.length) * 100)
+    : 0;
+  const nextLesson = syllabusLessons.find((l) => !isLessonDone(l)) || syllabusLessons[0] || null;
+
+  const handleSelectTrack = (track) => {
+    if (!track) return;
+    setCurriculumTrack(track.id);
+    if (track.domain && domainFilter === 'all') {
+      setDomainFilter(track.domain);
+    }
+    const syl = getSyllabusForTrack(track.id);
+    if (syl?.recommendedDepth) {
+      setReadingDepth(syl.recommendedDepth);
+    }
+    if (typeof window !== 'undefined' && syllabusRef.current) {
+      window.setTimeout(() => {
+        syllabusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
+
+  const handleRunLessonAction = (action, lesson = null) => {
+    if (!action) return;
+    if (lesson && activeSyllabus?.recommendedDepth) {
+      setReadingDepth(activeSyllabus.recommendedDepth);
+    }
+
+    switch (action.type) {
+      case 'system_article':
+        setHubArticleDrawer({ isOpen: true, mode: 'system', targetId: action.targetId });
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        break;
+      case 'structure_article':
+        setHubArticleDrawer({ isOpen: true, mode: 'structure', targetId: action.targetId });
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        break;
+      case 'compare':
+        setHubCompareModal({ isOpen: true, studyId: action.targetId || null });
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        break;
+      case 'journey3d':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        if (onOpenAtlas3D) onOpenAtlas3D({ journeyId: action.targetId });
+        else onLaunchAtlasQuiz?.();
+        break;
+      case 'atlas3d':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        if (onOpenAtlas3D) onOpenAtlas3D({ structureId: action.targetId });
+        else onLaunchAtlasQuiz?.();
+        break;
+      case 'atlas_quiz':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onLaunchAtlasQuiz?.();
+        break;
+      case 'anatomy2d':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onOpenAnatomyLab?.();
+        break;
+      case 'physiology_lab':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onOpenPhysiologyLab?.(action.targetId);
+        break;
+      case 'pathology_tab':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onOpenPathology?.(action.targetId);
+        break;
+      case 'fsrs':
+        if (action.targetId && DOMAIN_BADGE_MAP[action.targetId]) {
+          setDomainFilter(action.targetId);
+        }
+        setSubTab('fsrs');
+        break;
+      case 'drill':
+        setSubTab('drills');
+        startMicroDrill(action.targetId);
+        break;
+      case 'trauma_case':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onLaunchTrauma?.(action.targetId);
+        break;
+      case 'emergency_case':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onLaunchEmergency?.(action.targetId);
+        break;
+      case 'mci':
+        if (lesson) markLessonCompleted(lesson.id, activeTrack.id);
+        onLaunchMci?.();
+        break;
+      default:
+        break;
+    }
+  };
 
   // Deep Articles Read Analytics
   const readArticlesEntries = useMemo(() => {
@@ -2573,14 +2694,17 @@ export default function LearningHubTab({
 
             <div className={visibleTracks.length <= 2 ? 'lh-grid-2' : visibleTracks.length === 3 ? 'lh-grid-3' : 'lh-grid-4'}>
               {visibleTracks.map((track) => {
-                const isSelected = learningState.trackId === track.id;
+                const isSelected = activeTrack.id === track.id;
                 const domInfo = DOMAIN_BADGE_MAP[track.domain] || activeDomainMeta;
+                const trackSyl = getSyllabusForTrack(track.id);
+                const trackLessonsTotal = trackSyl?.lessons?.length || 0;
+                const trackLessonsDone = (trackSyl?.lessons || []).filter((l) => isLessonDone(l)).length;
                 return (
                   <button
                     key={track.id}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => setCurriculumTrack(track.id)}
+                    onClick={() => handleSelectTrack(track)}
                     style={{
                       textAlign: 'right',
                       padding: 13,
@@ -2613,9 +2737,13 @@ export default function LearningHubTab({
                         >
                           {domainFilter === 'all' ? `${domInfo.shortHe} • ` : ''}רמה {track.level}
                         </span>
-                        {isSelected && (
+                        {isSelected ? (
                           <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#6ee7b7' }}>
-                            ✓ פעיל
+                            ✓ פעיל ({trackLessonsDone}/{trackLessonsTotal} שיעורים)
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+                            {trackLessonsTotal} שיעורים מודרכים
                           </span>
                         )}
                       </div>
@@ -2634,16 +2762,230 @@ export default function LearningHubTab({
                         color: '#94a3b8',
                         display: 'flex',
                         justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 6,
                       }}
                     >
                       <span>סף מעבר: {track.passThreshold}%</span>
-                      {track.unlockedTools && (
-                        <span>
-                          ציוד: {track.unlockedTools === 'all' ? 'מלא' : `${track.unlockedTools.length} פריטים`}
-                        </span>
-                      )}
+                      <span style={{ color: isSelected ? track.color : '#cbd5e1', fontWeight: 700 }}>
+                        {isSelected ? '👇 גלול לסילבוס למטה' : 'לחץ לפתיחת המסלול ←'}
+                      </span>
                     </div>
                   </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ===============================================================
+              GUIDED COURSE SYLLABUS WORKSPACE (Step-by-Step Interactive Lessons!)
+              =============================================================== */}
+          <div
+            ref={syllabusRef}
+            className="lh-card"
+            style={{
+              border: `1.5px solid ${activeTrack.color}66`,
+              background: 'linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(11, 18, 34, 0.98))',
+              boxShadow: `0 8px 32px ${activeTrack.color}1a`,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 14,
+                flexWrap: 'wrap',
+                marginBottom: 14,
+                paddingBottom: 14,
+                borderBottom: '1px solid rgba(148, 163, 184, 0.16)',
+              }}
+            >
+              <div style={{ flex: '1 1 340px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '3px 10px',
+                      borderRadius: 99,
+                      background: `${activeTrack.color}25`,
+                      color: activeTrack.color,
+                      border: `1px solid ${activeTrack.color}66`,
+                    }}
+                  >
+                    📚 תוכנית לימודים מודרכת
+                  </span>
+                  <span style={{ fontSize: '0.76rem', color: '#94a3b8', fontWeight: 700 }}>
+                    {completedLessonsCount} מתוך {syllabusLessons.length} שיעורים הושלמו ({syllabusPct}%)
+                  </span>
+                </div>
+                <h3 style={{ margin: '0 0 6px', fontSize: '1.12rem', fontWeight: 900, color: '#f8fafc' }}>
+                  {activeSyllabus.headlineHe}
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.55 }}>
+                  {activeSyllabus.introHe}
+                </p>
+              </div>
+
+              {nextLesson && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch', minWidth: 220 }}>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => handleRunLessonAction(nextLesson.primaryAction, nextLesson)}
+                    style={{
+                      padding: '10px 16px',
+                      fontSize: '0.86rem',
+                      fontWeight: 800,
+                      justifyContent: 'center',
+                      background: `linear-gradient(135deg, ${activeTrack.color}, #2563eb)`,
+                      boxShadow: `0 6px 20px ${activeTrack.color}40`,
+                    }}
+                  >
+                    <Play size={15} aria-hidden="true" />
+                    <span>
+                      {completedLessonsCount === 0
+                        ? `התחל שיעור 1 עכשיו`
+                        : completedLessonsCount >= syllabusLessons.length
+                          ? `חזור על שיעור 1`
+                          : `המשך לשיעור ${nextLesson.step}`}
+                    </span>
+                  </button>
+                  <div className="loss-bar-bg" style={{ height: 7 }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${syllabusPct}%`,
+                        background: `linear-gradient(90deg, ${activeTrack.color}, #10b981)`,
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {syllabusLessons.map((lesson) => {
+                const done = isLessonDone(lesson);
+                const isNextUp = nextLesson && nextLesson.id === lesson.id && !done;
+                return (
+                  <div
+                    key={lesson.id}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      background: done
+                        ? 'rgba(16, 185, 129, 0.08)'
+                        : isNextUp
+                          ? 'rgba(56, 189, 248, 0.1)'
+                          : 'rgba(15, 23, 42, 0.65)',
+                      border: done
+                        ? '1px solid rgba(16, 185, 129, 0.42)'
+                        : isNextUp
+                          ? `1.5px solid ${activeTrack.color}`
+                          : '1px solid rgba(148, 163, 184, 0.18)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 11, flex: '1 1 320px' }}>
+                      <button
+                        type="button"
+                        onClick={() => toggleLessonCompleted(lesson.id, activeTrack.id)}
+                        title={done ? 'סומן כהושלם — לחץ לביטול' : 'לחץ לסימון השיעור כהושלם'}
+                        aria-pressed={done}
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          flexShrink: 0,
+                          border: done ? '2px solid #10b981' : `2px solid ${isNextUp ? activeTrack.color : '#475569'}`,
+                          background: done ? 'rgba(16, 185, 129, 0.25)' : 'rgba(15, 23, 42, 0.9)',
+                          color: done ? '#6ee7b7' : '#f8fafc',
+                          fontWeight: 900,
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginTop: 2,
+                        }}
+                      >
+                        {done ? '✓' : lesson.step}
+                      </button>
+
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.9rem', color: done ? '#a7f3d0' : '#f8fafc' }}>
+                            {lesson.titleHe}
+                          </strong>
+                          <span style={{ fontSize: '0.71rem', color: '#94a3b8' }}>
+                            ⏱ ~{lesson.durationMin} דק׳
+                          </span>
+                          {isNextUp && (
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 800,
+                                padding: '1px 7px',
+                                borderRadius: 99,
+                                background: `${activeTrack.color}28`,
+                                color: activeTrack.color,
+                                border: `1px solid ${activeTrack.color}66`,
+                              }}
+                            >
+                              הבא בתור
+                            </span>
+                          )}
+                          {done && (
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#6ee7b7' }}>
+                              ✓ הושלם
+                            </span>
+                          )}
+                        </div>
+                        <p style={{ margin: '4px 0 0', fontSize: '0.77rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+                          {lesson.objectiveHe}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="primary-btn"
+                        onClick={() => handleRunLessonAction(lesson.primaryAction, lesson)}
+                        style={{
+                          padding: '7px 12px',
+                          fontSize: '0.78rem',
+                          background: done
+                            ? 'linear-gradient(135deg, #059669, #047857)'
+                            : `linear-gradient(135deg, ${activeTrack.color}, #1d4ed8)`,
+                        }}
+                      >
+                        {lesson.primaryAction.labelHe}
+                      </button>
+
+                      {lesson.secondaryAction && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => handleRunLessonAction(lesson.secondaryAction, lesson)}
+                          style={{
+                            padding: '7px 11px',
+                            fontSize: '0.76rem',
+                            borderColor: 'rgba(148, 163, 184, 0.32)',
+                          }}
+                        >
+                          {lesson.secondaryAction.labelHe}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -4044,6 +4386,28 @@ export default function LearningHubTab({
           }
         />
       )}
+
+      {/* EMBEDDED DEEP TEXTBOOK ARTICLE DRAWER FOR GUIDED COURSE LESSONS */}
+      <DeepArticleDrawer
+        isOpen={hubArticleDrawer.isOpen}
+        mode={hubArticleDrawer.mode}
+        targetId={hubArticleDrawer.targetId}
+        readingDepth={learningState.readingDepth || 'student'}
+        onChangeReadingDepth={setReadingDepth}
+        showClinicalLens={Boolean(learningState.showClinicalLens)}
+        onToggleClinicalLens={setShowClinicalLens}
+        onSelectStructure={(nextStructureId) =>
+          setHubArticleDrawer({ isOpen: true, mode: 'structure', targetId: nextStructureId })
+        }
+        onClose={() => setHubArticleDrawer((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      {/* EMBEDDED SIDE-BY-SIDE COMPARE STUDIO FOR GUIDED COURSE LESSONS */}
+      <AnatomyCompareModal
+        isOpen={hubCompareModal.isOpen}
+        initialStudyId={hubCompareModal.studyId}
+        onClose={() => setHubCompareModal({ isOpen: false, studyId: null })}
+      />
     </section>
   );
 }

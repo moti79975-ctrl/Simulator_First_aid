@@ -227,4 +227,29 @@ describe('v4.0 Deep Textbook Content, Domain Purity & Learning Architecture', ()
     const physMatch = purePhysSrc.match(FORBIDDEN_EMS_REGEX);
     expect(physMatch, `EMS leak inside PurePhysiologyTab.jsx: ${physMatch?.[0]}`).toBeNull();
   });
+
+  it('provides complete guided step-by-step course syllabi for all 9 tracks with zero EMS bleed in Anatomy & Physiology tracks', async () => {
+    const { COURSE_SYLLABI_BY_TRACK } = await import('../content/courseSyllabi');
+    const { ALL_CURRICULUM_TRACKS, markLessonCompleted, toggleLessonCompleted } = await import('../engines/LearningStore');
+
+    expect(ALL_CURRICULUM_TRACKS.length).toBe(9);
+    for (const track of ALL_CURRICULUM_TRACKS) {
+      const syl = COURSE_SYLLABI_BY_TRACK[track.id];
+      expect(syl, `Missing syllabus for track ${track.id}`).toBeTruthy();
+      expect(syl.lessons.length).toBeGreaterThanOrEqual(6);
+      for (const lesson of syl.lessons) {
+        expect(lesson.primaryAction?.type).toBeTruthy();
+        expect(lesson.primaryAction?.labelHe?.length).toBeGreaterThan(4);
+        if (track.domain === 'anatomy' || track.domain === 'physiology') {
+          const text = `${lesson.titleHe} ${lesson.objectiveHe} ${lesson.primaryAction.labelHe} ${lesson.secondaryAction?.labelHe || ''}`;
+          expect(text.match(FORBIDDEN_EMS_REGEX), `EMS leak in ${track.id}/${lesson.id}`).toBeNull();
+        }
+      }
+    }
+
+    markLessonCompleted('anat1_l1', 'anatomy_fundamentals');
+    expect(getLearningState().completedLessons.anat1_l1).toBeTruthy();
+    toggleLessonCompleted('anat1_l1', 'anatomy_fundamentals');
+    expect(getLearningState().completedLessons.anat1_l1).toBeUndefined();
+  });
 });

@@ -251,6 +251,7 @@ function createDefaultLearningState() {
       highContrast: false,
     },
     readArticles: {}, // { [structureId]: { lastReadAt, depth, quizPassed, bestQuizScore } }
+    completedLessons: {}, // { [lessonId]: { trackId, completedAt } }
     history: [], // { id, type, domain, scenarioId, title, score, maxScore, criticalFail, passed, errors, timestamp, durationSec }
     sabcdeMastery: {
       S: { passed: 0, total: 0 },
@@ -291,6 +292,9 @@ function safeReadStorage() {
       },
       readArticles: {
         ...(parsed.readArticles || {}),
+      },
+      completedLessons: {
+        ...(parsed.completedLessons || {}),
       },
     };
   } catch {
@@ -385,6 +389,41 @@ export function recordArticleRead(structureId, { depth, quizPassed = false, quiz
         bestQuizScore: nextBest,
       },
     },
+  };
+  notify();
+  return memoryState;
+}
+
+export function markLessonCompleted(lessonId, trackId = null) {
+  if (!lessonId) return memoryState;
+  memoryState = {
+    ...memoryState,
+    completedLessons: {
+      ...memoryState.completedLessons,
+      [lessonId]: {
+        trackId: trackId || memoryState.trackId,
+        completedAt: Date.now(),
+      },
+    },
+  };
+  notify();
+  return memoryState;
+}
+
+export function toggleLessonCompleted(lessonId, trackId = null) {
+  if (!lessonId) return memoryState;
+  const next = { ...(memoryState.completedLessons || {}) };
+  if (next[lessonId]) {
+    delete next[lessonId];
+  } else {
+    next[lessonId] = {
+      trackId: trackId || memoryState.trackId,
+      completedAt: Date.now(),
+    };
+  }
+  memoryState = {
+    ...memoryState,
+    completedLessons: next,
   };
   notify();
   return memoryState;

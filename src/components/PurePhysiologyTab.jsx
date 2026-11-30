@@ -688,14 +688,22 @@ export default function PurePhysiologyTab({
   readingDepth = 'student',
   onChangeReadingDepth,
   onOpenDeepArticle,
+  initialLabId = null,
+  initialLabSeq = 0,
 }) {
-  const [activeLabId, setActiveLabId] = useState('cardio');
+  const [activeLabId, setActiveLabId] = useState(initialLabId || 'cardio');
   const [localDepth, setLocalDepth] = useState(readingDepth);
   const [isPlaying, setIsPlaying] = useState(true);
 
   useEffect(() => {
     setLocalDepth(readingDepth);
   }, [readingDepth]);
+
+  useEffect(() => {
+    if (initialLabId && LAB_CATALOG.some((l) => l.id === initialLabId)) {
+      setActiveLabId(initialLabId);
+    }
+  }, [initialLabId, initialLabSeq]);
 
   const effectiveDepth = onChangeReadingDepth ? readingDepth : localDepth;
   const handleDepthChange = (nextDepth) => {

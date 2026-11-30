@@ -347,6 +347,8 @@ export default function Anatomy3DAtlasTab({
   showClinicalLens,
   onToggleClinicalLens,
   initialPathologyId = null,
+  initialJourneyId = null,
+  initialJourneySeq = 0,
   onOpenCompareStudio,
 }) {
   const [storeState, setStoreState] = useState(() => getLearningState());
@@ -980,6 +982,15 @@ export default function Anatomy3DAtlasTab({
     }, 8000);
     return () => clearInterval(id);
   }, [activeJourney, journeyAutoTour, focusJourneyStop]);
+
+  // Launch Guided 3D Journey automatically when triggered from Guided Course Syllabus
+  const lastJourneySeqRef = useRef(0);
+  useEffect(() => {
+    if (initialJourneyId && initialJourneySeq > lastJourneySeqRef.current) {
+      lastJourneySeqRef.current = initialJourneySeq;
+      handleStartJourney(initialJourneyId);
+    }
+  }, [initialJourneyId, initialJourneySeq, handleStartJourney]);
 
   // Select Clinical Pathology Overlay (syncs 3D camera, CT slice, layers & pregnancy if IVC compression)
   const handleSelectPathology = useCallback(

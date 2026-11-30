@@ -294,8 +294,11 @@ export default function App() {
   const [atlasQuizSeq, setAtlasQuizSeq] = useState(0);
   const [atlasTargetStructureId, setAtlasTargetStructureId] = useState(null);
   const [atlasTargetPathologyId, setAtlasTargetPathologyId] = useState(null);
+  const [atlasTargetJourney, setAtlasTargetJourney] = useState({ id: null, seq: 0 });
+  const [physTargetLab, setPhysTargetLab] = useState({ id: null, seq: 0 });
+  const [pathologyTargetSubTab, setPathologyTargetSubTab] = useState({ id: null, seq: 0 });
   const [learningSubTab, setLearningSubTab] = useState('tracks');
-  const [learningDomainFilter, setLearningDomainFilter] = useState('all');
+  const [learningDomainFilter, setLearningDomainFilter] = useState('anatomy');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
   const [compareStudyId, setCompareStudyId] = useState(null);
   const [globalArticle, setGlobalArticle] = useState({ isOpen: false, mode: 'structure', targetId: null });
@@ -1573,6 +1576,8 @@ export default function App() {
             autoStartQuizSeq={atlasQuizSeq}
             initialStructureId={atlasTargetStructureId}
             initialPathologyId={atlasTargetPathologyId}
+            initialJourneyId={atlasTargetJourney.id}
+            initialJourneySeq={atlasTargetJourney.seq}
             readingDepth={readingDepth}
             onChangeReadingDepth={setReadingDepth}
             showClinicalLens={showClinicalLens}
@@ -1622,6 +1627,8 @@ export default function App() {
             <PurePhysiologyTab
               readingDepth={readingDepth}
               onChangeReadingDepth={setReadingDepth}
+              initialLabId={physTargetLab.id}
+              initialLabSeq={physTargetLab.seq}
               onOpenDeepArticle={(structureId) => openGlobalArticle('structure', structureId)}
             />
           </Suspense>
@@ -1638,6 +1645,8 @@ export default function App() {
               physiologyRef={physiologyRef}
               livePhysiology={physiology}
               gender={gender}
+              initialSubTab={pathologyTargetSubTab.id}
+              initialSubTabSeq={pathologyTargetSubTab.seq}
               onOpen3DPathology={handleOpen3DPathology}
               onLaunchEmergencyPractice={handleLaunchEmergencyCase}
             />
@@ -1685,9 +1694,26 @@ export default function App() {
                 setAtlasQuizSeq((n) => n + 1);
                 navigateTab('atlas3d');
               }}
+              onOpenAtlas3D={({ structureId, journeyId } = {}) => {
+                if (structureId) setAtlasTargetStructureId(structureId);
+                if (journeyId) {
+                  setAtlasTargetJourney((prev) => ({ id: journeyId, seq: prev.seq + 1 }));
+                }
+                navigateTab('atlas3d');
+              }}
               onOpenAnatomyLab={() => navigateTab('anatomy')}
-              onOpenPhysiologyLab={() => navigateTab('physiology')}
-              onOpenPathology={() => navigateTab('pathology')}
+              onOpenPhysiologyLab={(labId) => {
+                if (typeof labId === 'string' && labId) {
+                  setPhysTargetLab((prev) => ({ id: labId, seq: prev.seq + 1 }));
+                }
+                navigateTab('physiology');
+              }}
+              onOpenPathology={(subTabId) => {
+                if (typeof subTabId === 'string' && subTabId) {
+                  setPathologyTargetSubTab((prev) => ({ id: subTabId, seq: prev.seq + 1 }));
+                }
+                navigateTab('pathology');
+              }}
             />
           </Suspense>
         </div>

@@ -564,8 +564,16 @@ export default function PathologyWorkspaceTab({
   gender = 'male',
   onOpen3DPathology,
   onLaunchEmergencyPractice,
+  initialSubTab = null,
+  initialSubTabSeq = 0,
 }) {
-  const [subTab, setSubTab] = useState('explorer');
+  const [subTab, setSubTab] = useState(initialSubTab || 'explorer');
+
+  useEffect(() => {
+    if (initialSubTab && ['explorer', 'shock_lab', 'diagnostics'].includes(initialSubTab)) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab, initialSubTabSeq]);
   const [selectedPathologyId, setSelectedPathologyId] = useState(
     PATHOLOGY_OVERLAYS[1]?.id || PATHOLOGY_OVERLAYS[0]?.id || 'tension_pneumothorax'
   );
