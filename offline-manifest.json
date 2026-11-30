@@ -1,0 +1,33 @@
+{
+  "version": "6c4ce0dc8b",
+  "generatedAt": "2026-11-30T15:47:38.343Z",
+  "assets": [
+    "./",
+    "./index.html",
+    "./manifest.webmanifest",
+    "./icon.svg",
+    "./assets/Anatomy3DAtlasTab-Bej5tqn6.js",
+    "./assets/AnatomyCompareModal-LsKDNNum.js",
+    "./assets/AnatomyLabTab-ONu8tYV1.js",
+    "./assets/AnatomyXRayModal-CD88H5iX.js",
+    "./assets/DebriefingReport-9ylULK7P.js",
+    "./assets/DeepArticleDrawer-BH7N3JXL.js",
+    "./assets/EmergencyABCTab-DgESSNZp.js",
+    "./assets/LearningHubTab-BtCPdic2.js",
+    "./assets/MCITriageTab-BXOrDtdG.js",
+    "./assets/MdaReportModal-Ceqs8gBF.js",
+    "./assets/PathologyWorkspaceTab-BtNGnyMh.js",
+    "./assets/PurePhysiologyTab-UFrrcJeq.js",
+    "./assets/atlas-3d-builder-thwxNLrS.js",
+    "./assets/atlas-data-D4teNjxh.js",
+    "./assets/content-digest-urinary-endo-repro-DyKZnh9w.js",
+    "./assets/content-journeys-compare-Bdg1Ko0Z.js",
+    "./assets/content-musculo-lymph-skin-BakIpap2.js",
+    "./assets/content-neuro-cardio-resp-DSIUapYW.js",
+    "./assets/index-Bn3p0I_J.css",
+    "./assets/index-CNH6v0gk.js",
+    "./assets/vendor-icons-DU0Qujoq.js",
+    "./assets/vendor-react-Ds7D3P6J.js",
+    "./assets/vendor-three-CBGSfkqA.js"
+  ]
+}
